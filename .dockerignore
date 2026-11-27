@@ -1,0 +1,12 @@
+target/
+.git/
+.github/
+.vercel/
+.env
+.env.*
+!.env.example
+*.md
+docs/
+compile-output.log
+.idea/
+.vscode/
