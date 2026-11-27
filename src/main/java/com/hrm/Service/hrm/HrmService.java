@@ -29,6 +29,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -270,6 +272,24 @@ public class HrmService {
         throw new AppException(ErrorCode.UNAUTHORIZED);
     }
 
+    /** Chuyen Page cua Spring Data sang contract response cua API (khong con allItems). */
+    private <T> Map<String, Object> pageResult(Page<T> page, int pageNo, int size) {
+        List<Map<String, Object>> items = page.getContent().stream().map(HrmJson::toMap).collect(Collectors.toList());
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("items", items);
+        r.put("page", page.getNumber() + 1);
+        r.put("pageSize", page.getSize());
+        r.put("total", page.getTotalElements());
+        r.put("totalPages", Math.max(1, page.getTotalPages()));
+        r.put("from", page.isEmpty() ? 0 : page.getNumber() * page.getSize() + 1);
+        r.put("to", page.getNumber() * page.getSize() + page.getNumberOfElements());
+        return r;
+    }
+
+    private int pageNo(Integer page) { return page == null || page < 1 ? 1 : page; }
+
+    private int pageSize(Integer size) { return size == null || size < 1 ? 10 : Math.min(size, 200); }
+
     private boolean matches(Object value, String query) {
         return String.valueOf(value == null ? "" : value).toLowerCase()
                 .contains(String.valueOf(query == null ? "" : query).trim().toLowerCase());
@@ -435,26 +455,15 @@ public class HrmService {
     public Map<String, Object> getEmployeeDirectory(String search, String department, String status, String position,
                                                     String employmentType, String location, String sort,
                                                     String sortDirection, Integer page, Integer pageSize) {
-        List<Map<String, Object>> all = HrmJson.toMaps(employeeRepository.findAll());
-        List<Map<String, Object>> filtered = all.stream().filter(e -> {
-            boolean ms = (search == null || search.isBlank()) || matches(e.get("name"), search)
-                    || matches(e.get("id"), search) || matches(e.get("email"), search)
-                    || matches(e.get("position"), search) || matches(e.get("phone"), search);
-            boolean md = (department == null || department.isBlank()) || Objects.equals(str(e.get("department")), department);
-            boolean mst = (status == null || status.isBlank()) || Objects.equals(str(e.get("status")), status);
-            boolean mp = (position == null || position.isBlank()) || Objects.equals(str(e.get("position")), position);
-            boolean me = (employmentType == null || employmentType.isBlank()) || Objects.equals(str(e.get("employmentType")), employmentType);
-            boolean ml = (location == null || location.isBlank()) || Objects.equals(str(e.get("location")), location);
-            return ms && md && mst && mp && me && ml;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered,
-                sort == null || sort.isBlank() ? "name" : sort, sortDirection == null ? "asc" : sortDirection);
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        r.put("departments", uniqueStr(all, "department"));
-        r.put("positions", uniqueStr(all, "position"));
-        r.put("locations", uniqueStr(all, "location"));
-        r.put("employmentTypes", uniqueStr(all, "employmentType"));
+        int no = pageNo(page), size = pageSize(pageSize);
+        var result = employeeRepository.findAll(
+                HrmPageSpecs.employeeDirectory(search, department, status, position, employmentType, location),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(sort, sortDirection, "name")));
+        Map<String, Object> r = pageResult(result, no, size);
+        r.put("departments", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "department"));
+        r.put("positions", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "position"));
+        r.put("locations", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "location"));
+        r.put("employmentTypes", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "employmentType"));
         return r;
     }
 
@@ -904,17 +913,11 @@ public class HrmService {
     public Map<String, Object> getAttendanceRecords(String date, String department, String employeeId, String status,
                                                     String sort, String sortDirection, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "ATT_VIEW");
-        List<Map<String, Object>> filtered = HrmJson.toMaps(attendanceRepository.findAll()).stream().filter(r -> {
-            boolean md = (date == null || date.isBlank()) || Objects.equals(str(r.get("date")), date);
-            boolean mdep = (department == null || department.isBlank()) || Objects.equals(str(r.get("department")), department);
-            boolean me = (scopedEmployeeId == null || scopedEmployeeId.isBlank()) || Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
-            boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
-            return md && mdep && me && ms;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered, sort, sortDirection);
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        return r;
+        int no = pageNo(page), size = pageSize(pageSize);
+        var result = attendanceRepository.findAll(
+                HrmPageSpecs.attendance(date, department, scopedEmployeeId, status),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(sort, sortDirection, "date")));
+        return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)
@@ -1053,18 +1056,11 @@ public class HrmService {
     public Map<String, Object> getLeaveRequests(String search, String status, String type, String employeeId,
                                                 String sort, String sortDirection, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "LEAVE_VIEW");
-        List<Map<String, Object>> filtered = HrmJson.toMaps(leaveRequestRepository.findAll()).stream().filter(item -> {
-            boolean ms = (status == null || status.isBlank()) || Objects.equals(str(item.get("status")), status);
-            boolean me = (scopedEmployeeId == null || scopedEmployeeId.isBlank()) || Objects.equals(str(item.get("employeeId")), scopedEmployeeId);
-            boolean mt = (type == null || type.isBlank()) || Objects.equals(str(item.get("type")), type);
-            boolean mq = (search == null || search.isBlank()) || matches(item.get("employeeName"), search)
-                    || matches(item.get("id"), search) || matches(item.get("reason"), search);
-            return ms && me && mt && mq;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered, sort, sortDirection);
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        return r;
+        int no = pageNo(page), size = pageSize(pageSize);
+        var result = leaveRequestRepository.findAll(
+                HrmPageSpecs.leave(search, status, type, scopedEmployeeId),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(sort, sortDirection, "id")));
+        return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)
@@ -1804,16 +1800,12 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getOvertime(String employeeId, String department, String status, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "OT_VIEW");
-        List<Map<String, Object>> filtered = HrmJson.toMaps(overtimeRepository.findAll()).stream().filter(r -> {
-            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
-            boolean md = (department == null || department.isBlank()) || Objects.equals(str(r.get("department")), department);
-            boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
-            return me && md && ms;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered, "date", "desc");
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        return r;
+        int no = pageNo(page), size = pageSize(pageSize);
+        String filterEmployee = "__NONE__".equals(scopedEmployeeId) ? null : scopedEmployeeId;
+        var result = overtimeRepository.findAll(
+                HrmPageSpecs.overtime(filterEmployee, department, status),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "date")));
+        return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)
@@ -1866,16 +1858,11 @@ public class HrmService {
     // ---------------------------------------------------------------- payroll & payslips
     @Transactional(readOnly = true)
     public Map<String, Object> getPayrollRuns(String month, String department, String status, Integer page, Integer pageSize) {
-        List<Map<String, Object>> filtered = HrmJson.toMaps(payrollRunRepository.findAll()).stream().filter(r -> {
-            boolean mm = (month == null || month.isBlank()) || Objects.equals(str(r.get("month")), month);
-            boolean md = (department == null || department.isBlank()) || Objects.equals(str(r.get("department")), department);
-            boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
-            return mm && md && ms;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered, "month", "desc");
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        return r;
+        int no = pageNo(page), size = pageSize(pageSize);
+        var result = payrollRunRepository.findAll(
+                HrmPageSpecs.payrollRun(month, department, status),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "month")));
+        return pageResult(result, no, size);
     }
 
     @Transactional
@@ -1998,15 +1985,13 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getPayslips(String employeeId, String month, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "PAYSLIP_VIEW");
-        List<Map<String, Object>> filtered = HrmJson.toMaps(payslipRepository.findAll()).stream().filter(r -> {
-            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
-            boolean mm = (month == null || month.isBlank()) || Objects.equals(str(r.get("month")), month);
-            return me && mm;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered, "month", "desc");
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        return r;
+        int no = pageNo(page), size = pageSize(pageSize);
+        String filterEmployee = "__NONE__".equals(scopedEmployeeId) ? null : scopedEmployeeId;
+        if ("__NONE__".equals(scopedEmployeeId)) return pageResult(Page.empty(), no, size);
+        var result = payslipRepository.findAll(
+                HrmPageSpecs.payslip(filterEmployee, month),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "month")));
+        return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)
@@ -2020,7 +2005,13 @@ public class HrmService {
     // ---------------------------------------------------------------- onboarding / offboarding
     @Transactional(readOnly = true)
     public Map<String, Object> getOnboarding(String employeeId, String status, Integer page, Integer pageSize) {
-        return pagedTasks(HrmJson.toMaps(onboardingRepository.findAll()), employeeId, status, page, pageSize);
+        int no = pageNo(page), size = pageSize(pageSize);
+        String scoped = scopedEmployeeId(employeeId, "ONBOARDING_VIEW");
+        if ("__NONE__".equals(scoped)) return pageResult(Page.empty(), no, size);
+        var result = onboardingRepository.findAll(
+                HrmPageSpecs.task(scoped, status),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "id")));
+        return pageResult(result, no, size);
     }
 
     @Transactional
@@ -2056,7 +2047,13 @@ public class HrmService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getOffboarding(String employeeId, String status, Integer page, Integer pageSize) {
-        return pagedTasks(HrmJson.toMaps(offboardingRepository.findAll()), employeeId, status, page, pageSize);
+        int no = pageNo(page), size = pageSize(pageSize);
+        String scoped = scopedEmployeeId(employeeId, "ONBOARDING_VIEW");
+        if ("__NONE__".equals(scoped)) return pageResult(Page.empty(), no, size);
+        var result = offboardingRepository.findAll(
+                HrmPageSpecs.task(scoped, status),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "id")));
+        return pageResult(result, no, size);
     }
 
     @Transactional
@@ -2323,15 +2320,12 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getHrRequests(String status, String employeeId, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "HR_REQUEST_VIEW");
-        List<Map<String, Object>> filtered = HrmJson.toMaps(hrRequestRepository.findAll()).stream().filter(r -> {
-            boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
-            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
-            return ms && me;
-        }).collect(Collectors.toList());
-        List<Map<String, Object>> sorted = sortBy(filtered, "id", "desc");
-        Map<String, Object> r = new LinkedHashMap<>(paginate(sorted, page == null ? 1 : page, pageSize == null ? 10 : pageSize));
-        r.put("allItems", sorted);
-        return r;
+        int no = pageNo(page), size = pageSize(pageSize);
+        if ("__NONE__".equals(scopedEmployeeId)) return pageResult(Page.empty(), no, size);
+        var result = hrRequestRepository.findAll(
+                HrmPageSpecs.hrRequest(status, scopedEmployeeId),
+                PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "id")));
+        return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)

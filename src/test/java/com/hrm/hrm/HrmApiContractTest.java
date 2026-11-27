@@ -33,7 +33,7 @@ class HrmApiContractTest {
                 .andExpect(jsonPath("$.result.page").value(1))
                 .andExpect(jsonPath("$.result.pageSize").value(5))
                 .andExpect(jsonPath("$.result.total").exists())
-                .andExpect(jsonPath("$.result.allItems").isArray())
+                .andExpect(jsonPath("$.result.totalPages").exists())
                 .andExpect(jsonPath("$.result.departments").isArray());
     }
 

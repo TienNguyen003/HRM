@@ -2,10 +2,11 @@ package com.hrm.repository.hrm;
 
 import com.hrm.Entity.hrm.HrmLeaveRequest;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 import java.util.List;
 
-public interface HrmLeaveRequestRepository extends JpaRepository<HrmLeaveRequest, String> {
+public interface HrmLeaveRequestRepository extends JpaRepository<HrmLeaveRequest, String>, JpaSpecificationExecutor<HrmLeaveRequest> {
     List<HrmLeaveRequest> findAllByEmployee_Id(Integer employeeId);
 
     void deleteAllByEmployee_Id(Integer employeeId);
