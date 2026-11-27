@@ -22,7 +22,8 @@ public class SecurityConfig {
 
 	private static final String[] PUBLIC_ENDPOINTS = {
 			"/api/auth/token", "/api/auth/introspect",
-			"/api/auth/logout", "/api/auth/refresh"
+			"/api/auth/logout", "/api/auth/refresh",
+			"/api/auth/reset-password"
 	};
 
 	@Autowired

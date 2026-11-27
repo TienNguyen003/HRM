@@ -10,12 +10,13 @@ import com.hrm.repository.user.UserRepository;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import lombok.experimental.NonFinal;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.util.HashSet;
 import java.util.List;
 
 @Configuration
@@ -24,8 +25,17 @@ import java.util.List;
 public class ApplicationInitConfig {
     PasswordEncoder passwordEncoder;
 
-    static final String ADMIN_USERNAME = "admin";
-    static final String ADMIN_ROLE = "ADMIN";
+    @NonFinal
+    @Value("${app.hrm.seed-admin-enabled:false}")
+    boolean seedAdminEnabled;
+
+    @NonFinal
+    @Value("${app.hrm.admin-username:admin}")
+    String adminUsername;
+
+    @NonFinal
+    @Value("${app.hrm.admin-password:}")
+    String adminPassword;
 
     // quyền cho module lọc CV (đảm bảo luôn tồn tại để gán vào role)
     static final List<Permission> CV_PERMISSIONS = List.of(
@@ -65,26 +75,33 @@ public class ApplicationInitConfig {
                     permissionRepository.save(Permission.builder().name(name).des(name).build());
             });
 
-            if (userRepository.findByUsername(ADMIN_USERNAME).isEmpty()) {
-                Role role = roleRepository.findById(ADMIN_ROLE).orElseGet(() -> roleRepository.save(
-                        Role.builder()
-                                .name(ADMIN_ROLE)
-                                .des("Quản trị hệ thống")
-                                .build()));
+            // Role ADMIN luôn tồn tại để gán cho user do admin tạo sau này.
+            // Tuy nhiên KHÔNG tự tạo tài khoản admin với mật khẩu cố định.
+            Role adminRole = roleRepository.findById("ADMIN").orElseGet(() -> roleRepository.save(
+                    Role.builder()
+                            .name("ADMIN")
+                            .des("Quản trị hệ thống")
+                            .build()));
 
-                User user = User.builder()
-                        .username(ADMIN_USERNAME)
-                        .password(passwordEncoder.encode("123321"))
-                        .status(1)
-                        .role(role)
-                        .build();
-
-                userRepository.save(user);
+            if (seedAdminEnabled) {
+                if (adminPassword == null || adminPassword.isBlank()) {
+                    throw new IllegalStateException(
+                            "app.hrm.seed-admin-enabled=true nhưng thiếu app.hrm.admin-password (ADMIN_PASSWORD). "
+                                    + "Không seed admin với mật khẩu mặc định.");
+                }
+                if (userRepository.findByUsername(adminUsername).isEmpty()) {
+                    userRepository.save(User.builder()
+                            .username(adminUsername)
+                            .password(passwordEncoder.encode(adminPassword))
+                            .status(1)
+                            .role(adminRole)
+                            .build());
+                }
             }
 
             // Admin chỉ cần một quyền super (ALL). Không gán lại toàn bộ permission mỗi lần
             // restart: việc thu hồi quyền của admin phải có tác dụng thật.
-            userRepository.findByUsername(ADMIN_USERNAME)
+            userRepository.findByUsername(adminUsername)
                     .filter(user -> user.getRole() != null)
                     .ifPresent(user -> roleService.ensureSuperPermission(user.getRole().getName()));
         };

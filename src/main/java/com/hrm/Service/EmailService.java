@@ -10,29 +10,23 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
-import java.util.UUID;
-
 @Service
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class EmailService {
     JavaMailSender mailSender;
 
-    public String requestPasswordReset(String id, String email, String pass) {
-        String token = UUID.randomUUID().toString() + "hrm" + LocalDateTime.now().plusHours(1) + "hrm" + pass;
-        this.sendPasswordResetEmail(id, email, token);
-
-        return "Password reset email sent";
-    }
-
-    public void sendPasswordResetEmail(String id, String to, String token) {
-        String resetUrl = "localhost:3000/users/reset-password/" + id + "?token=" + token;
-
+    /**
+     * Gửi link đặt lại mật khẩu hoàn chỉnh (do PasswordResetService tạo).
+     * Link đã chứa token ngẫu nhiên — KHÔNG chứa mật khẩu.
+     */
+    public void sendPasswordResetEmail(String id, String to, String resetUrl) {
         SimpleMailMessage message = new SimpleMailMessage();
         message.setTo(to);
         message.setSubject("Password Reset Request");
-        message.setText("You requested a password reset. Click the following link to reset your password: " + resetUrl);
+        message.setText("You requested a password reset. Click the following link to reset your password: "
+                + resetUrl + "\nLink có hiệu lực trong 30 phút và chỉ dùng được một lần. "
+                + "Nếu bạn không yêu cầu, hãy bỏ qua email này.");
 
         mailSender.send(message);
     }

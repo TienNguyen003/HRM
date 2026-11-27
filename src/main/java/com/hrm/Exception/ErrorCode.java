@@ -25,6 +25,8 @@ public enum ErrorCode {
 	PASSWORD_NO_INCORRECT(500, "Thông tin không chính xác. Vui lòng thử lại.", HttpStatus.NOT_FOUND),
 	PASSWORD_NO_MATCH(500, "Mật khẩu mới không được trùng mật khẩu cũ.", HttpStatus.NOT_FOUND),
 	OLD_PASS_INCORRECT(500, "Mật khẩu cũ không chính xác. Vui lòng thử lại.", HttpStatus.NOT_FOUND),
+	RESET_TOKEN_INVALID(400, "Link đặt lại mật khẩu không hợp lệ hoặc đã được sử dụng.", HttpStatus.BAD_REQUEST),
+	RESET_TOKEN_EXPIRED(400, "Link đặt lại mật khẩu đã hết hạn.", HttpStatus.BAD_REQUEST),
 
 	// nhân viên
 	EMPLOYEE_NOT_EXISTED(504, "Nhân viên không tồn tại.", HttpStatus.NOT_FOUND),

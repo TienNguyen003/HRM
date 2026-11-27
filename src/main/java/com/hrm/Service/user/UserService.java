@@ -40,6 +40,7 @@ public class UserService {
 	UserMapper userMapper;
 	PasswordEncoder passwordEncoder;
 	RoleGuard roleGuard;
+	PasswordResetService passwordResetService;
 	
 	public UserResponse createUser(UserCreationRequest request) {
 		if(userRepository.existsByUsername(request.getUsername()))
@@ -133,17 +134,9 @@ public class UserService {
 	}
 
 	public String rsPass(UserRsPass request) {
-//		Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-//		User userLogin = (User) authentication.getPrincipal();
-//
-//		if(userLogin.getId().equals(request.getId()))
-//			throw new AppException(ErrorCode.UNAUTHORIZED);
-		User user = userRepository.findById(request.getId())
-				.orElseThrow(() -> new AppException(ErrorCode.USERNAME_NOT_EXISTED));
-
-		emailService.requestPasswordReset(user.getId(), request.getEmail(), request.getNew_pass());
-
-		return "Please check your email";
+		// new_pass trong request không còn được dùng để tạo token (P0-2).
+		// Client gọi POST /api/auth/reset-password với token trong email để đặt mật khẩu mới.
+		return passwordResetService.requestReset(request.getId(), request.getEmail());
 	}
 
 	public String changePass(UserChangePassRequest request) {

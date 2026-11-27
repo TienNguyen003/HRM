@@ -1,6 +1,8 @@
 package com.hrm.Controller.user;
 
 import com.hrm.Service.user.AuthenticationService;
+import com.hrm.Service.user.PasswordResetService;
+import com.hrm.dto.request.token.PasswordResetConfirmRequest;
 import com.hrm.dto.request.token.IntrospectRequest;
 import com.hrm.dto.request.token.RefreshRequest;
 import com.hrm.dto.request.token.AuthenticationRequest;
@@ -26,6 +28,7 @@ import java.text.ParseException;
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class AuthenticationController {
     AuthenticationService authenticationService;
+    PasswordResetService passwordResetService;
 
     @PostMapping("/token")
     ApiResponse<AuthenticationResponse> authentication(@RequestBody @Valid AuthenticationRequest authenticationRequest){
@@ -55,6 +58,13 @@ public class AuthenticationController {
     @PostMapping("/logout")
     ApiResponse<Void> logout(@RequestBody @Valid LogoutRequest request) throws ParseException, JOSEException {
         authenticationService.logout(request);
+        return ApiResponse.<Void>builder().build();
+    }
+
+    /** Đặt lại mật khẩu bằng token ngẫu nhiên gửi qua email (dùng 1 lần, hết hạn 30 phút). */
+    @PostMapping("/reset-password")
+    ApiResponse<Void> resetPassword(@RequestBody @Valid PasswordResetConfirmRequest request) {
+        passwordResetService.confirmReset(request.getToken(), request.getNewPassword());
         return ApiResponse.<Void>builder().build();
     }
 }
