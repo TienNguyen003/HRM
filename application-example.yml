@@ -1,0 +1,57 @@
+# Copy sang src/main/resources/application.yml khi chạy local,
+# hoặc (khuyến nghị) chỉ set các biến môi trường trong .env và dùng file application.yml có sẵn.
+# KHÔNG commit file chứa giá trị thật.
+
+server:
+  port: ${SERVER_PORT:2003}
+
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:mysql://localhost:3308/hrm}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD}
+  jpa:
+    show-sql: false
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:update}
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQL8Dialect
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+jwt:
+  # >= 64 bytes cho HS512. Sinh bằng: openssl rand -hex 64
+  signerKey: ${JWT_SIGNER_KEY}
+  expDuration: ${JWT_EXP_DURATION:7200}
+  refreshDuration: ${JWT_REFRESH_DURATION:360000}
+
+api:
+  prefix: api/
+
+cloudinary:
+  cloud-name: ${CLOUDINARY_CLOUD_NAME}
+  api-key: ${CLOUDINARY_API_KEY}
+  api-secret: ${CLOUDINARY_API_SECRET}
+
+app:
+  public-url: ${APP_PUBLIC_URL:http://localhost:3000}
+  hrm:
+    seed:
+      reference-enabled: ${SEED_REFERENCE_ENABLED:true}
+      sample-enabled: ${SEED_SAMPLE_ENABLED:false}
+      sample-key: ${SEED_SAMPLE_KEY:HRM-SAMPLE-2026-09}
+      sample-only-when-empty: ${SEED_SAMPLE_ONLY_WHEN_EMPTY:true}
+    admin-username: ${ADMIN_USERNAME:admin}
+    admin-password: ${ADMIN_PASSWORD}
+    seed-admin-enabled: ${SEED_ADMIN_ENABLED:false}

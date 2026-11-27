@@ -36,3 +36,7 @@ build/
 /src/main/resources
 .vercel
 application.yml
+.env
+.env.local
+*.env
+!.env.example

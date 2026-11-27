@@ -11,14 +11,33 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.H2Dialect
+  mail:
+    host: localhost
+    port: 25
+    username: test@example.com
+    password: test-only
+
+# Giá trị giả cho test — KHÔNG phải secret thật.
+jwt:
+  signerKey: test-only-signer-key-hs512-must-be-at-least-sixty-four-bytes-long-for-nimbus-1234567890
+  expDuration: 7200
+  refreshDuration: 360000
+
+cloudinary:
+  cloud-name: test-cloud
+  api-key: test-key
+  api-secret: test-secret
 
 app:
+  public-url: http://localhost:3000
   hrm:
     seed:
       reference-enabled: true
       sample-enabled: true
       sample-key: HRM-TEST-SAMPLE
       sample-only-when-empty: true
+    admin-password: test-only-admin-password
+    seed-admin-enabled: false
 
 api:
   prefix: api/
