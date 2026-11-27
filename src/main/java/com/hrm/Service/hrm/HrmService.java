@@ -23,6 +23,8 @@ import com.hrm.repository.wage.FormulaRepository;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import lombok.experimental.NonFinal;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -86,6 +88,11 @@ public class HrmService {
     RoleRepository roleRepository;
     FormulaRepository formulaRepository;
     PasswordEncoder passwordEncoder;
+
+    /** Only enabled in test/seeder when service is called without an HTTP principal. */
+    @NonFinal
+    @Value("${app.hrm.internal-access:false}")
+    boolean internalAccess;
 
     // ---------------------------------------------------------------- workflows
     private static final Map<String, Set<String>> LEAVE_TRANSITIONS = Map.of(
@@ -213,7 +220,8 @@ public class HrmService {
     /** Có quyền canonical (hoặc super) hay không — dùng để tự giới hạn dữ liệu SELF_*. */
     private boolean hasPermission(String permission) {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null) return true; // luồng nội bộ không có principal
+        // Fail-closed: no principal means no permission unless internal-access flag is set.
+        if (authentication == null) return internalAccess; // luồng nội bộ không có principal
         if (authentication.getAuthorities() == null) return false;
         String required = PermissionCatalog.canonical(permission);
         return authentication.getAuthorities().stream()
@@ -228,6 +236,38 @@ public class HrmService {
         if (current == null) return "__NONE__";
         Employee me = employeeRepository.findById(current).orElse(null);
         return me == null ? "__NONE__" : me.getHrmId();
+    }
+
+    /** hrmId (EMP-xxxxx) cua nguoi dang nhap, hoac null neu admin khong kiem nhan vien. */
+    private String currentHrmId() {
+        Integer dbId = currentEmployeeDbId();
+        if (dbId == null) return null;
+        Employee me = employeeRepository.findById(dbId).orElse(null);
+        return me == null ? null : me.getHrmId();
+    }
+
+    /** Chan truy cap du lieu cua nhan vien khac khi khong co quyen xem toan bo. */
+    private void assertOwnEmployee(String employeeId, String fullViewPermission) {
+        if (hasPermission(fullViewPermission)) return;
+        if (employeeId == null || employeeId.isBlank()) throw new AppException(ErrorCode.UNAUTHORIZED);
+        String mine = currentHrmId();
+        if (mine != null && mine.equals(employeeId)) return;
+        if (employeeId.matches("\\d+") && employeeId.equals(String.valueOf(currentEmployeeDbId()))) return;
+        throw new AppException(ErrorCode.UNAUTHORIZED);
+    }
+
+    /** Chan truy cap ban ghi thuoc nhan vien khac (entity co getEmployeeId() dang hrmId). */
+    private void assertOwnRecord(Object entity, String fullViewPermission) {
+        if (hasPermission(fullViewPermission)) return;
+        String owner = null;
+        if (entity instanceof HrmLeaveRequest l) owner = l.getEmployeeId();
+        else if (entity instanceof HrmPayslip p) owner = p.getEmployeeId();
+        else if (entity instanceof HrmOvertimeRequest o) owner = o.getEmployeeId();
+        else if (entity instanceof HrmHrRequest h) owner = h.getEmployeeId();
+        else if (entity instanceof HrmBenefitEnrollment be) owner = be.getEmployeeId();
+        String mine = currentHrmId();
+        if (mine != null && mine.equals(owner)) return;
+        throw new AppException(ErrorCode.UNAUTHORIZED);
     }
 
     private boolean matches(Object value, String query) {
@@ -960,6 +1000,7 @@ public class HrmService {
 
     @Transactional
     public Map<String, Object> checkIn(String employeeId) {
+        assertOwnEmployee(employeeId, "ATT_VIEW");
         Employee employee = requireEmployee(employeeId);
         LocalDate now = LocalDate.now();
         String iso = now.toString();
@@ -987,6 +1028,7 @@ public class HrmService {
 
     @Transactional
     public Map<String, Object> checkOut(String employeeId) {
+        assertOwnEmployee(employeeId, "ATT_VIEW");
         Employee employee = requireEmployee(employeeId);
         HrmAttendance record = attendanceRepository.findAllByEmployee_Id(employee.getId()).stream()
                 .filter(x -> "--".equals(x.getCheckOut())).findFirst().orElse(null);
@@ -1054,7 +1096,9 @@ public class HrmService {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getLeaveBalances(String employeeId) {
-        Employee filterEmployee = (employeeId == null || employeeId.isBlank()) ? null : findEmployeeEntity(employeeId);
+        String scoped = scopedEmployeeId(employeeId, "LEAVE_VIEW");
+        if ("__NONE__".equals(scoped)) return List.of();
+        Employee filterEmployee = findEmployeeEntity(scoped);
         List<HrmLeaveBalance> balances = filterEmployee == null
                 ? leaveBalanceRepository.findAll() : leaveBalanceRepository.findByEmployee_Id(filterEmployee.getId());
         List<Map<String, Object>> result = new ArrayList<>();
@@ -1081,6 +1125,7 @@ public class HrmService {
     public Map<String, Object> getLeaveById(String id) {
         HrmLeaveRequest item = leaveRequestRepository.findById(id).orElse(null);
         if (item == null) notFound("YA�u cầu nghỉ phA�p");
+        assertOwnRecord(item, "LEAVE_VIEW");
         Map<String, Object> r = HrmJson.toMap(item);
         List<Map<String, Object>> timeline = new ArrayList<>();
         timeline.add(timeline("Employee submitted request", item.getSubmitted(), "done"));
@@ -1103,7 +1148,9 @@ public class HrmService {
 
     @Transactional
     public Map<String, Object> createLeaveRequest(Map<String, Object> payload) {
-        Employee employee = requireEmployee(str(payload.get("employeeId")));
+        String requestedEmployee = str(payload.get("employeeId"));
+        assertOwnEmployee(requestedEmployee, "LEAVE_CREATE");
+        Employee employee = requireEmployee(requestedEmployee);
         String type = nvl(payload.get("type"));
         if (type.isBlank()) type = "Annual Leave";
         requireIn(type, "leaveTypes", "Loại nghỉ phA�p");
@@ -1756,8 +1803,9 @@ public class HrmService {
     // ---------------------------------------------------------------- overtime
     @Transactional(readOnly = true)
     public Map<String, Object> getOvertime(String employeeId, String department, String status, Integer page, Integer pageSize) {
+        String scopedEmployeeId = scopedEmployeeId(employeeId, "OT_VIEW");
         List<Map<String, Object>> filtered = HrmJson.toMaps(overtimeRepository.findAll()).stream().filter(r -> {
-            boolean me = (employeeId == null || employeeId.isBlank()) || Objects.equals(str(r.get("employeeId")), employeeId);
+            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
             boolean md = (department == null || department.isBlank()) || Objects.equals(str(r.get("department")), department);
             boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
             return me && md && ms;
@@ -1949,8 +1997,9 @@ public class HrmService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getPayslips(String employeeId, String month, Integer page, Integer pageSize) {
+        String scopedEmployeeId = scopedEmployeeId(employeeId, "PAYSLIP_VIEW");
         List<Map<String, Object>> filtered = HrmJson.toMaps(payslipRepository.findAll()).stream().filter(r -> {
-            boolean me = (employeeId == null || employeeId.isBlank()) || Objects.equals(str(r.get("employeeId")), employeeId);
+            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
             boolean mm = (month == null || month.isBlank()) || Objects.equals(str(r.get("month")), month);
             return me && mm;
         }).collect(Collectors.toList());
@@ -1964,6 +2013,7 @@ public class HrmService {
     public Map<String, Object> getPayslipById(String id) {
         HrmPayslip p = payslipRepository.findById(id).orElse(null);
         if (p == null) notFound("Phiếu lương");
+        assertOwnRecord(p, "PAYSLIP_VIEW");
         return HrmJson.toMap(p);
     }
 
@@ -2029,8 +2079,9 @@ public class HrmService {
 
     private Map<String, Object> pagedTasks(List<Map<String, Object>> all, String employeeId, String status,
                                            Integer page, Integer pageSize) {
+        String scopedEmployeeId = scopedEmployeeId(employeeId, "ONBOARDING_VIEW");
         List<Map<String, Object>> filtered = all.stream().filter(r -> {
-            boolean me = (employeeId == null || employeeId.isBlank()) || Objects.equals(str(r.get("employeeId")), employeeId);
+            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
             boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
             return me && ms;
         }).collect(Collectors.toList());
@@ -2237,8 +2288,9 @@ public class HrmService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> getBenefitEnrollments(String employeeId) {
-        List<HrmBenefitEnrollment> items = (employeeId == null || employeeId.isBlank())
-                ? benefitEnrollmentRepository.findAll() : benefitEnrollmentRepository.findAllByEmployeeId(employeeId);
+        String scoped = scopedEmployeeId(employeeId, "BENEFIT_VIEW");
+        List<HrmBenefitEnrollment> items = "__NONE__".equals(scoped) ? List.of()
+                : benefitEnrollmentRepository.findAllByEmployeeId(scoped);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("items", HrmJson.toMaps(items));
         return r;
@@ -2270,9 +2322,10 @@ public class HrmService {
     // ---------------------------------------------------------------- HR requests
     @Transactional(readOnly = true)
     public Map<String, Object> getHrRequests(String status, String employeeId, Integer page, Integer pageSize) {
+        String scopedEmployeeId = scopedEmployeeId(employeeId, "HR_REQUEST_VIEW");
         List<Map<String, Object>> filtered = HrmJson.toMaps(hrRequestRepository.findAll()).stream().filter(r -> {
             boolean ms = (status == null || status.isBlank()) || Objects.equals(str(r.get("status")), status);
-            boolean me = (employeeId == null || employeeId.isBlank()) || Objects.equals(str(r.get("employeeId")), employeeId);
+            boolean me = Objects.equals(str(r.get("employeeId")), scopedEmployeeId);
             return ms && me;
         }).collect(Collectors.toList());
         List<Map<String, Object>> sorted = sortBy(filtered, "id", "desc");
@@ -2284,6 +2337,7 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getHrRequestById(String id) {
         HrmHrRequest item = hrRequestRepository.findById(id).orElse(null);
+        if (item != null) assertOwnRecord(item, "HR_REQUEST_VIEW");
         if (item == null) notFound("YA�u cầu nhA�n sự");
         return HrmJson.toMap(item);
     }

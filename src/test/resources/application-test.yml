@@ -38,6 +38,8 @@ app:
       sample-only-when-empty: true
     admin-password: test-only-admin-password
     seed-admin-enabled: false
+    # Test gọi service trực tiếp (không có principal HTTP) -> cấp quyền nội bộ rõ ràng.
+    internal-access: true
 
 api:
   prefix: api/
