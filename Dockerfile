@@ -1,14 +1,19 @@
-# Sử dụng OpenJDK làm base image
-FROM openjdk:17-jdk-alpine
+# ---- build stage ----
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /build
+COPY pom.xml .
+COPY .mvn .mvn
+COPY mvnw mvnw.cmd ./
+RUN ./mvnw -q dependency:go-offline || true
+COPY src src
+RUN ./mvnw -q -DskipTests package
 
-# Đặt thư mục làm việc trong container
+# ---- runtime stage ----
+FROM eclipse-temurin:17-jre-alpine
+RUN addgroup -S hrm && adduser -S hrm -G hrm
 WORKDIR /app
-
-# Copy file jar vào container
-COPY target/hrm-0.0.1-SNAPSHOT.jar app.jar
-
-# Expose port (mặc định Spring Boot chạy trên 8080)
+COPY --from=build /build/target/hrm-0.0.1-SNAPSHOT.jar app.jar
+RUN chown -R hrm:hrm /app
+USER hrm
 EXPOSE 2003
-
-# Lệnh chạy ứng dụng Spring Boot
-ENTRYPOINT ["java","-jar","app.jar"]
+ENTRYPOINT ["java", "-jar", "app.jar"]
