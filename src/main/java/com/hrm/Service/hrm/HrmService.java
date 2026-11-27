@@ -1906,8 +1906,11 @@ public class HrmService {
 
     private void generatePayslips(HrmPayrollRun run) {
         double fallbackBasic = Math.max(0, run.getAmount() == null ? 0 : run.getAmount());
-        for (Employee e : employeeRepository.findAll()) {
-            Map<String, Object> calc = payrollCalculationService.calculate(e.getId(), run.getMonth(), fallbackBasic);
+        List<Employee> employees = employeeRepository.findAll();
+        Map<Integer, Map<String, Object>> calculated = payrollCalculationService.calculateBatch(
+                employees.stream().map(Employee::getId).toList(), run.getMonth(), fallbackBasic);
+        for (Employee e : employees) {
+            Map<String, Object> calc = calculated.get(e.getId());
             String payslipId = run.getId() + "-" + e.getId();
             // Tính lại phiếu đã có thay vì bỏ qua: dữ liệu lương có thể thay đổi sau khi duyệt.
             HrmPayslip slip = payslipRepository.findById(payslipId).orElseGet(HrmPayslip::new);
@@ -1934,16 +1937,19 @@ public class HrmService {
         String normalized = payrollCalculationService.normalizeMonth(month);
         if (normalized == null || !normalized.matches("\\d{4}-\\d{2}"))
             invalidRequest("Tháng bảng lương phải có dạng YYYY-MM.");
+        List<Employee> employees = employeeRepository.findAll();
+        Map<Integer, Map<String, Object>> calculated = payrollCalculationService.calculateBatch(
+                employees.stream().map(Employee::getId).toList(), normalized, 0);
+        Map<String, HrmPayslip> slipsByKey = payslipRepository.findByMonth(normalized).stream()
+                .collect(Collectors.toMap(s -> s.getEmployee().getId() + "|" + s.getMonth(), s -> s, (a, b) -> a));
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (Employee e : employeeRepository.findAll()) {
+        for (Employee e : employees) {
             if (department != null && !department.isBlank() && !matchesDepartment(e, department)) continue;
-            Map<String, Object> row = payrollCalculationService.calculate(e.getId(), normalized, 0);
-            String payslipId = findPayslipId(e.getId(), normalized);
-            if (payslipId != null) {
-                payslipRepository.findById(payslipId).ifPresent(s -> {
-                    row.put("payslipId", s.getId());
-                    row.put("payslipStatus", s.getStatus());
-                });
+            Map<String, Object> row = new LinkedHashMap<>(calculated.get(e.getId()));
+            HrmPayslip slip = slipsByKey.get(e.getId() + "|" + normalized);
+            if (slip != null) {
+                row.put("payslipId", slip.getId());
+                row.put("payslipStatus", slip.getStatus());
             }
             rows.add(row);
         }
@@ -1951,7 +1957,6 @@ public class HrmService {
         Map<String, Object> result = new LinkedHashMap<>(paginate(rows, page == null ? 1 : page,
                 pageSize == null ? 10 : pageSize));
         result.put("month", normalized);
-        result.put("allItems", rows);
         return result;
     }
 

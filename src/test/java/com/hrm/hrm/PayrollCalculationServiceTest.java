@@ -51,15 +51,16 @@ class PayrollCalculationServiceTest {
                 overtimeRequestRepository, leaveRequestRepository, employeeRepository, extraRequestService,
                 new SalaryFormulaEvaluator());
 
-        when(wageRepository.existsByEmployeeCate(1, 4))
-                .thenReturn(Wage.builder().salary("10000").build());
-        when(wageMonthlyRepository.findByEmployeeId(1, "01/2026")).thenReturn(List.of());
+        Employee baseEmployee = Employee.builder().id(1).name("NV1").build();
+        var basicCategory = com.hrm.Entity.wage.WageCategories.builder().id(4).name("Luong co ban").build();
+        when(wageRepository.findByEmployeeIdIn(any())).thenReturn(List.of(
+                Wage.builder().employee(baseEmployee).wageCategories(basicCategory).salary("10000").build()));
+        when(wageMonthlyRepository.findByEmployeeIdInAndTime(any(), any())).thenReturn(List.of());
         when(wageRepository.findByEmployee(1)).thenReturn(List.of());
-        when(overtimeRequestRepository.findAllByEmployee_Id(1)).thenReturn(List.of());
+        when(overtimeRequestRepository.findAllByEmployee_IdIn(any())).thenReturn(List.of());
         lenient().when(extraRequestService.overtimeInfo(1, "2026-01")).thenReturn(Map.of("hours", 0));
-        when(advanceRepository.findByNameAndStatus(any(), anyInt(), eq(1), any(Pageable.class)))
-                .thenReturn(Page.empty());
-        when(leaveRequestRepository.findAllByEmployee_Id(1)).thenReturn(List.of());
+        when(advanceRepository.findApprovedByEmployeeIdInAndTime(any(), any(), any())).thenReturn(List.of());
+        when(leaveRequestRepository.findAllByEmployee_IdIn(any())).thenReturn(List.of());
     }
 
     private void givenFormula(String expression) {
@@ -69,7 +70,7 @@ class PayrollCalculationServiceTest {
                 .salaryFormula(expression)
                 .status(1)
                 .build();
-        when(employeeRepository.findById(1)).thenReturn(Optional.of(
+        when(employeeRepository.findAllById(any())).thenReturn(List.of(
                 Employee.builder().id(1).name("NV1").formula(formula).build()));
     }
 
@@ -88,7 +89,7 @@ class PayrollCalculationServiceTest {
 
     @Test
     void fallsBackToDefaultFormulaWhenEmployeeHasNoFormula() {
-        when(employeeRepository.findById(1)).thenReturn(Optional.of(
+        when(employeeRepository.findAllById(any())).thenReturn(List.of(
                 Employee.builder().id(1).name("NV1").build()));
 
         Map<String, Object> result = service.calculate(1, "2026-01", 0);
@@ -100,7 +101,11 @@ class PayrollCalculationServiceTest {
 
     @Test
     void fallsBackToDefaultFormulaWhenFormulaIsInvalid() {
-        givenFormula("basic + unknownVariable");
+        when(employeeRepository.findAllById(any())).thenReturn(List.of(
+                Employee.builder().id(1).name("NV1")
+                        .formula(Formula.builder().id(7).name("Công thức thử nghiệm")
+                                .salaryFormula("basic + unknownVariable").status(1).build())
+                        .build()));
 
         Map<String, Object> result = service.calculate(1, "2026-01", 0);
 

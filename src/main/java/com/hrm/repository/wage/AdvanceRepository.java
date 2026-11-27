@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Repository
 public interface AdvanceRepository extends JpaRepository<Advance, Integer> {
@@ -40,4 +41,11 @@ public interface AdvanceRepository extends JpaRepository<Advance, Integer> {
 
     // số phiếu ứng lương theo trạng thái (dùng cho dashboard)
     long countByStatus(int status);
+
+    /** Batch load cho tính lương hàng loạt (tránh N+1). */
+    @Query("SELECT a FROM Advance a WHERE a.status = 1 AND a.employee.id IN :ids " +
+            "AND a.requestTime >= :start AND a.requestTime <= :end")
+    List<Advance> findApprovedByEmployeeIdInAndTime(List<Integer> ids,
+                                                     java.time.LocalDateTime start,
+                                                     java.time.LocalDateTime end);
 }

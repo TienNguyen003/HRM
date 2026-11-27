@@ -8,4 +8,7 @@ import java.util.List;
 
 public interface HrmPayslipRepository extends JpaRepository<HrmPayslip, String>, JpaSpecificationExecutor<HrmPayslip> {
     List<HrmPayslip> findAllByEmployee_Id(Integer employeeId);
+
+    /** Batch load payslips cua mot thang (tranh N+1 khi xem bang luong). */
+    List<HrmPayslip> findByMonth(String month);
 }

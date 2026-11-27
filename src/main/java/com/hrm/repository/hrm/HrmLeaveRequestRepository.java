@@ -9,6 +9,8 @@ import java.util.List;
 public interface HrmLeaveRequestRepository extends JpaRepository<HrmLeaveRequest, String>, JpaSpecificationExecutor<HrmLeaveRequest> {
     List<HrmLeaveRequest> findAllByEmployee_Id(Integer employeeId);
 
+    List<HrmLeaveRequest> findAllByEmployee_IdIn(List<Integer> employeeIds);
+
     void deleteAllByEmployee_Id(Integer employeeId);
 
     java.util.Optional<HrmLeaveRequest> findByLegacyId(int legacyId);

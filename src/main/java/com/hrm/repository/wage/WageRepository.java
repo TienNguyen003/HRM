@@ -28,4 +28,8 @@ public interface WageRepository extends JpaRepository<Wage, Integer> {
             "(:wageCategories IS NULL OR w.wageCategories.id = :wageCategories) AND" +
             "(:employeeId IS NULL OR w.employee.id = :employeeId)")
     Wage existsByEmployeeCate(Integer employeeId, Integer wageCategories);
+
+    /** Batch load cho tính lương hàng loạt (tránh N+1). */
+    @Query("SELECT w FROM Wage w WHERE w.employee.id IN :ids")
+    List<Wage> findByEmployeeIdIn(List<Integer> ids);
 }

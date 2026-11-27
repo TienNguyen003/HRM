@@ -31,4 +31,8 @@ public interface WageMonthlyRepository extends JpaRepository<WageMonthly, Intege
             "(:time IS NULL OR w.time = :time) AND" +
             "(:employeeId IS NULL OR w.employee.id = :employeeId)")
     WageMonthly existsByEmployeeCate(Integer employeeId, Integer wageCategories, String time);
+
+    /** Batch load cho tính lương hàng loạt (tránh N+1). */
+    @Query("SELECT w FROM WageMonthly w WHERE w.employee.id IN :ids AND w.time = :time")
+    List<WageMonthly> findByEmployeeIdInAndTime(List<Integer> ids, String time);
 }

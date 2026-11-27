@@ -8,4 +8,6 @@ import java.util.List;
 
 public interface HrmOvertimeRequestRepository extends JpaRepository<HrmOvertimeRequest, String>, JpaSpecificationExecutor<HrmOvertimeRequest> {
     List<HrmOvertimeRequest> findAllByEmployee_Id(Integer employeeId);
+
+    List<HrmOvertimeRequest> findAllByEmployee_IdIn(List<Integer> employeeIds);
 }
