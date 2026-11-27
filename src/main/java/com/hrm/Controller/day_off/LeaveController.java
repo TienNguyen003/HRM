@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 
 
+/** @deprecated Dùng API chuẩn /api/hrm/*. Xem docs/API_DEPRECATION.md. */
+@Deprecated
 @RestController
 @RequestMapping("${api.prefix}day_off_letter")
 @RequiredArgsConstructor

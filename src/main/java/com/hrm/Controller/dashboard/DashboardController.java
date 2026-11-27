@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** @deprecated Dùng API chuẩn /api/hrm/*. Xem docs/API_DEPRECATION.md. */
+@Deprecated
 @RestController
 @RequestMapping("${api.prefix}dashboard")
 @RequiredArgsConstructor

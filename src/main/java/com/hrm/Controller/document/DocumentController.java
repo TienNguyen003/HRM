@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/** @deprecated Dùng API chuẩn /api/hrm/*. Xem docs/API_DEPRECATION.md. */
+@Deprecated
 @RestController
 @RequestMapping("${api.prefix}documents")
 @RequiredArgsConstructor
