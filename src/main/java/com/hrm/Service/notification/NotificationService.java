@@ -65,7 +65,8 @@ public class NotificationService {
                 .createTime(String.valueOf(LocalDateTime.now()))
                 .build();
         notificationRepository.save(notification);
-        messagingTemplate.convertAndSend("/topic/notifications", userId);
+        // Gui rieng cho nguoi nhan; khong broadcast de tranh lo userId cua nguoi khac.
+        messagingTemplate.convertAndSendToUser(userId, "/queue/notifications", userId);
     }
 
     // gửi thông báo cho nhân viên (tìm user qua employee)
