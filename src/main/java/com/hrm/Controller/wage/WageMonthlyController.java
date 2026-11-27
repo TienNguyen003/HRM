@@ -5,6 +5,7 @@ import com.hrm.dto.request.wage.salaryDynamicValues.WageMonthlyRequest;
 import com.hrm.dto.request.wage.salaryDynamicValues.WageUpdateRequest;
 import com.hrm.dto.response.ApiResponse;
 import com.hrm.dto.response.wage.WageMonthlyRespone;
+import jakarta.validation.Valid;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -22,12 +23,13 @@ public class WageMonthlyController {
 
     @PreAuthorize("@requiredPermission.checkPermission('SAUP_ADD')")
     @PostMapping
-    ApiResponse<List<WageMonthlyRespone>> create(@RequestBody List<WageMonthlyRequest> request){
+    ApiResponse<List<WageMonthlyRespone>> create(@RequestBody @Valid List<WageMonthlyRequest> request){
         return ApiResponse.<List<WageMonthlyRespone>>builder()
                 .result(wageService.create(request))
                 .build();
     }
 
+    @PreAuthorize("@selfAccessGuard.canReadEmployee(#employeeId, 'SAUP_VIEW')")
     @GetMapping("/wage")
     ApiResponse<List<WageMonthlyRespone>> getWage(@RequestParam int employeeId, @RequestParam String time){
         return ApiResponse.<List<WageMonthlyRespone>>builder()
@@ -51,7 +53,7 @@ public class WageMonthlyController {
 
     @PreAuthorize("@requiredPermission.checkPermission('SAUP_EDIT')")
     @PutMapping
-    ApiResponse<List<WageMonthlyRespone>> update(@RequestBody List<WageUpdateRequest> request){
+    ApiResponse<List<WageMonthlyRespone>> update(@RequestBody @Valid List<WageUpdateRequest> request){
         return ApiResponse.<List<WageMonthlyRespone>>builder()
                 .result(wageService.update(request))
                 .build();

@@ -38,6 +38,7 @@ public class EmployeeController {
 				.build();
 	}
 
+	@PreAuthorize("@selfAccessGuard.canReadEmployee(#id, 'USER_VIEW')")
 	@GetMapping("/employee")
 	ApiResponse<EmployeeRespone> getById(@RequestParam("id") int id) {
 		return ApiResponse.<EmployeeRespone>builder()

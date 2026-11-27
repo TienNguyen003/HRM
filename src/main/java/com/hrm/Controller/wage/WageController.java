@@ -29,6 +29,7 @@ public class WageController {
                 .build();
     }
 
+    @PreAuthorize("@selfAccessGuard.canReadEmployee(#employeeId, 'SAFI_VIEW')")
     @GetMapping("/wage")
     ApiResponse<List<WageRespone>> getWage(@RequestParam int employeeId) {
         return ApiResponse.<List<WageRespone>>builder()

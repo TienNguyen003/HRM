@@ -4,6 +4,7 @@ import com.hrm.Service.user.UserService;
 import com.hrm.dto.request.user.user.UserChangePassRequest;
 import com.hrm.dto.request.user.user.UserCreationRequest;
 import com.hrm.dto.request.user.user.UserRsPass;
+import com.hrm.dto.request.user.user.UserUpdatePassRequest;
 import com.hrm.dto.request.user.user.UserUpdateRequest;
 import com.hrm.dto.response.ApiResponse;
 import com.hrm.dto.response.user.UserResponse;
@@ -75,10 +76,10 @@ public class UserController {
 	}
 
 	@PreAuthorize("@requiredPermission.checkPermission('USER_EDIT')")
-	@GetMapping("/update-pass")
-	ApiResponse<String> updatePass(@RequestParam String userId, @RequestParam String new_pass) {
+	@PutMapping("/update-pass")
+	ApiResponse<String> updatePass(@RequestBody @Valid UserUpdatePassRequest request) {
 		return ApiResponse.<String>builder()
-				.result(userService.updatePass(userId, new_pass))
+				.result(userService.updatePass(request.getUserId(), request.getNewPass()))
 				.build();
 	}
 

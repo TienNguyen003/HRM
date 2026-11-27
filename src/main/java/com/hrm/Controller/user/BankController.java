@@ -51,6 +51,7 @@ public class BankController {
                     .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('BANK_VIEW')")
     @GetMapping("/bank")
     ApiResponse<BankRespone> getById(@RequestParam("id") int id) {
         return ApiResponse.<BankRespone>builder()
@@ -58,6 +59,7 @@ public class BankController {
                 .build();
     }
 
+    @PreAuthorize("@selfAccessGuard.canReadEmployee(#id, 'BANK_VIEW')")
     @GetMapping("/employee")
     ApiResponse<List<BankRespone>> getByEmployeeId(@RequestParam("id") int id) {
         return ApiResponse.<List<BankRespone>>builder()

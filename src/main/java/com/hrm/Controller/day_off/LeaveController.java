@@ -54,6 +54,10 @@ public class LeaveController {
                 .build();
     }
 
+    @PreAuthorize(
+            "@requiredPermission.checkPermission('REQ_VIEW') or "
+                    + "@requiredPermission.checkPermission('REQ_ADD') or "
+                    + "@requiredPermission.checkPermission('REQ_APPROVALS')")
     @GetMapping("/leave")
     ApiResponse<LeaveRespone> getLeave(@RequestParam int leaveId){
         return ApiResponse.<LeaveRespone>builder()

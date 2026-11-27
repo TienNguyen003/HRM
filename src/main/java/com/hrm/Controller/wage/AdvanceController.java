@@ -31,6 +31,7 @@ public class AdvanceController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('ADV_VIEW')")
     @GetMapping("/advance")
     ApiResponse<AdvanceRespone> getAdvance(@RequestParam int advaceId){
         return ApiResponse.<AdvanceRespone>builder()
@@ -50,6 +51,7 @@ public class AdvanceController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('ADV_VIEW') or (#id != null and @selfAccessGuard.isSelfEmployee(#id))")
     @GetMapping("/money")
     ApiResponse<Integer> getMoney(@RequestParam(name = "id", required = false) Integer id,
                                   @RequestParam(name = "time", required = false) String time,

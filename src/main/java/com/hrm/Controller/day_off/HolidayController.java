@@ -28,6 +28,7 @@ public class HolidayController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('HOLI_VIEW')")
     @GetMapping("/day")
     ApiResponse<HolidayResponse> getH(@RequestParam int holidayId){
         return ApiResponse.<HolidayResponse>builder()
@@ -35,7 +36,7 @@ public class HolidayController {
                 .build();
     }
 
-//    @PreAuthorize("@requiredPermission.checkPermission('HOLI_VIEW')")
+    @PreAuthorize("@requiredPermission.checkPermission('HOLI_VIEW')")
     @GetMapping
     ApiResponse<List<HolidayResponse>> search(@RequestParam("pageNumber") int pageNumber ,
                                               @RequestParam(name = "name", required = false) String name){
@@ -45,6 +46,7 @@ public class HolidayController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('HOLI_VIEW')")
     @GetMapping("/time")
     ApiResponse<Integer> getTime(@RequestParam("time") String time){
         return ApiResponse.<Integer>builder()

@@ -28,6 +28,7 @@ public class FormulaController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('CALC_VIEW')")
     @GetMapping("/formula")
     ApiResponse<FormulaResponse> getFormula(@RequestParam int id){
         return ApiResponse.<FormulaResponse>builder()

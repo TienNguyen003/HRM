@@ -28,6 +28,7 @@ public class ShiftController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('OFF_VIEW')")
     @GetMapping
     ApiResponse<List<ShiftResponse>> getAll(@RequestParam int pageNumber){
         return ApiResponse.<List<ShiftResponse>>builder()

@@ -40,6 +40,7 @@ public class ExtraRequestController {
         return ApiResponse.<ExtraRequest>builder().result(extraRequestService.updateStatus(id, request)).build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('REQ_VIEW') or @requiredPermission.checkPermission('REQ_ADD')")
     @GetMapping("/detail")
     ApiResponse<ExtraRequest> getDetail(@RequestParam int id) {
         return ApiResponse.<ExtraRequest>builder().result(extraRequestService.getById(id)).build();
@@ -62,7 +63,7 @@ public class ExtraRequestController {
     }
 
     // giờ + tiền tăng ca đã duyệt của 1 tháng (dùng cho bảng lương)
-    @PreAuthorize("@requiredPermission.checkPermission('SALA_ADD') or @requiredPermission.checkPermission('SALA_VIEW')")
+    @PreAuthorize("@selfAccessGuard.canReadEmployee(#employeeId, 'SALA_VIEW') or @requiredPermission.checkPermission('SALA_ADD')")
     @GetMapping("/overtime")
     ApiResponse<Map<String, Object>> overtime(@RequestParam int employeeId, @RequestParam String month) {
         return ApiResponse.<Map<String, Object>>builder()

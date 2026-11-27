@@ -52,6 +52,7 @@ public class TimeController {
                 .build();
     }
 
+    @PreAuthorize("@requiredPermission.checkPermission('ATTD_VIEW')")
     @GetMapping("/time")
     ApiResponse<TimeKeepingRespone> getRole(@RequestParam int id){
         return ApiResponse.<TimeKeepingRespone>builder()
