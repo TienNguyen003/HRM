@@ -18,6 +18,8 @@ public class UserCreationRequest {
 	@NotBlank(message = "Mật khẩu không được để trống")
 	@Size(min = 8, message = "PASSWORD_INVALID")
 	@Pattern(regexp = "^[^\\s]+$", message = "Mật khẩu không được chứa khoảng trắng")
+	@Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).{8,}$",
+            message = "Mật khẩu phải có ít nhất 8 ký tự, gồm chữ hoa, chữ thường và số")
 	String password;
 
 	@NotNull(message = "ID nhân viên không được để trống")
