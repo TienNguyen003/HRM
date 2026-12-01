@@ -36,6 +36,7 @@ public class SecurityConfig {
 		httpSecurity.authorizeHttpRequests(request -> request
 				.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 				.requestMatchers(HttpMethod.POST, PUBLIC_ENDPOINTS).permitAll()
+				.requestMatchers("/api/public/**").permitAll()
 				.requestMatchers("/ws/**").permitAll()
 				.anyRequest()
 				.authenticated());

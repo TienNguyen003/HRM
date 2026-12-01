@@ -17,6 +17,7 @@ public class Formula {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     int id;
     String name;
+    @Column(length = 2000)
     String salaryFormula;
     int status;
 }

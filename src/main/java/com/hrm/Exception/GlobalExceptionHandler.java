@@ -15,6 +15,15 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @Slf4j
 public class GlobalExceptionHandler {
 
+	/** Public Career Portal: HTTP status + {message}, optional string code. */
+	@ExceptionHandler(value = PublicApiException.class)
+	ResponseEntity<java.util.Map<String, Object>> handlingPublicApiException(PublicApiException exception) {
+		java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+		if (exception.getErrorCode() != null) body.put("code", exception.getErrorCode());
+		body.put("message", exception.getMessage());
+		return ResponseEntity.status(exception.getStatus()).body(body);
+	}
+
 	/** Lỗi không lường trước: trả 500 và LOG stacktrace để không che nguyên nhân. */
 	@ExceptionHandler(value = Exception.class)
 	ResponseEntity<ApiResponse> handlingRuntimeException(Exception exception){

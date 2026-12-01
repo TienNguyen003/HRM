@@ -1395,7 +1395,7 @@ public class HrmService {
         HrmPosition p = new HrmPosition();
         p.setId(nextIdFor(positionRepository.findAll().stream().map(HrmPosition::getId).toList(), "POS", 2, 1));
         p.setTitle(nvl(payload.get("title")));
-        if (p.getTitle().isBlank()) invalidRequest("TiA�u đề vị trA� khA�ng được để trống.");
+        if (p.getTitle().isBlank()) invalidRequest("Tiêu đề vị trí không được để trống.");
         p.setDepartment(nvl(payload.get("department")));
         p.setLocation(nvl(payload.getOrDefault("location", "Ho Chi Minh City")));
         p.setType(nvl(payload.getOrDefault("type", "Full-time")));
@@ -1405,6 +1405,11 @@ public class HrmService {
         p.setPostedDate(LocalDate.now().toString());
         p.setOpenings(intOf(payload.get("openings"), 1));
         p.setDescription(nvl(payload.get("description")));
+        applyPublicPositionFields(p, payload);
+        if (p.getDeadline() == null || p.getDeadline().isBlank()) {
+            p.setDeadline(LocalDate.now().plusDays(30).toString());
+        }
+        if (p.getSlug() == null || p.getSlug().isBlank()) p.setSlug(uniquePositionSlug(p.getTitle(), null));
         positionRepository.save(p);
         audit("CREATE", "Position", p.getId());
         return HrmJson.toMap(p);
@@ -1413,18 +1418,66 @@ public class HrmService {
     @Transactional
     public Map<String, Object> updatePosition(String id, Map<String, Object> payload) {
         HrmPosition p = positionRepository.findById(id).orElse(null);
-        if (p == null) notFound("Vị trA� tuyển dụng");
-        HrmPosition u = HrmJson.fromMap(payload, HrmPosition.class);
-        if (u.getTitle() != null) p.setTitle(u.getTitle());
-        if (u.getDepartment() != null) p.setDepartment(u.getDepartment());
-        if (u.getLocation() != null) p.setLocation(u.getLocation());
-        if (u.getType() != null) p.setType(u.getType());
-        if (u.getStatus() != null) p.setStatus(u.getStatus());
-        if (u.getOpenings() != 0) p.setOpenings(u.getOpenings());
-        if (u.getDescription() != null) p.setDescription(u.getDescription());
+        if (p == null) notFound("Vị trí tuyển dụng");
+        applyPublicPositionFields(p, payload);
+        if (payload.get("title") != null) p.setTitle(nvl(payload.get("title")));
+        if (payload.get("department") != null) p.setDepartment(nvl(payload.get("department")));
+        if (payload.get("location") != null) p.setLocation(nvl(payload.get("location")));
+        if (payload.get("type") != null) p.setType(nvl(payload.get("type")));
+        if (payload.get("status") != null) p.setStatus(nvl(payload.get("status")));
+        if (payload.get("openings") != null) p.setOpenings(intOf(payload.get("openings"), p.getOpenings()));
+        if (payload.get("description") != null) p.setDescription(nvl(payload.get("description")));
+        if (payload.get("slug") != null) {
+            p.setSlug(uniquePositionSlug(nvl(payload.get("slug")), p.getId()));
+        } else if (payload.get("title") != null) {
+            p.setSlug(uniquePositionSlug(p.getTitle(), p.getId()));
+        }
         positionRepository.save(p);
         audit("UPDATE", "Position", id);
         return HrmJson.toMap(p);
+    }
+
+    /** Cap nhat cac cot dung chung giua Dashboard va Career Portal. */
+    private void applyPublicPositionFields(HrmPosition p, Map<String, Object> payload) {
+        if (payload.containsKey("published")) p.setPublished(boolOf(payload.get("published"), Boolean.TRUE.equals(p.getPublished())));
+        if (payload.containsKey("featured")) p.setFeatured(boolOf(payload.get("featured"), Boolean.TRUE.equals(p.getFeatured())));
+        if (payload.get("deadline") != null) p.setDeadline(nvl(payload.get("deadline")));
+        if (payload.get("salary") != null) p.setSalary(nvl(payload.get("salary")));
+        if (payload.get("experience") != null) p.setExperience(nvl(payload.get("experience")));
+        if (payload.get("responsibilities") != null) p.setResponsibilities(stringList(payload.get("responsibilities")));
+        if (payload.get("requirements") != null) p.setRequirements(stringList(payload.get("requirements")));
+        if (payload.get("benefits") != null) p.setBenefits(stringList(payload.get("benefits")));
+    }
+
+    private boolean boolOf(Object value, boolean fallback) {
+        if (value == null) return fallback;
+        if (value instanceof Boolean b) return b;
+        return Boolean.parseBoolean(String.valueOf(value));
+    }
+
+    private List<String> stringList(Object value) {
+        if (value instanceof List<?> list) return list.stream().map(String::valueOf).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        if (value instanceof String s && !s.isBlank()) return java.util.Arrays.stream(s.split("\\r?\\n"))
+                .map(String::trim).filter(x -> !x.isEmpty()).toList();
+        return new ArrayList<>();
+    }
+
+    /** Slug on dinh, khong trung. */
+    private String uniquePositionSlug(String raw, String currentId) {
+        String base = String.valueOf(raw == null ? "" : raw).trim().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+        if (base.isEmpty()) base = "position";
+        String slug = base;
+        int suffix = 2;
+        List<HrmPosition> existing = positionRepository.findAll();
+        while (true) {
+            final String candidate = slug;
+            boolean taken = existing.stream()
+                    .anyMatch(x -> candidate.equals(x.getSlug()) && !candidate.equals(currentId == null ? null : x.getId()));
+            if (!taken) break;
+            slug = base + "-" + suffix++;
+        }
+        return slug;
     }
 
     @Transactional
