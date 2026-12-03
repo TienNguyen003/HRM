@@ -42,6 +42,7 @@ public class LeaveService {
     DayOffRepository dayOffRepository;
     SabLogsRepository sabLogsRepository;
     NotificationService notificationService;
+    com.hrm.Service.role.DepartmentScope departmentScope;
 
     private String statusText(int status) {
         return switch (status) {
@@ -162,6 +163,7 @@ public class LeaveService {
     private List<HrmLeaveRequest> filter(String name, Integer dayOff, Integer status, Integer employeeId) {
         DayOffCategories category = dayOff == null ? null : dayOffRepository.findById(dayOff).orElse(null);
         return leaveRequestRepository.findAll().stream()
+                .filter(l -> !departmentScope.isManagerScoped() || inMyDepartment(l))
                 .filter(l -> name == null || name.isBlank() || l.getEmployeeName().toLowerCase().contains(name.toLowerCase()))
                 .filter(l -> category == null || category.getNameDay().equals(l.getType()))
                 .filter(l -> status == null || statusInt(l.getStatus()) == status)
@@ -194,5 +196,13 @@ public class LeaveService {
 
     public List<LeaveRespone> getAll(Integer employeeId) {
         return filter(null, null, null, employeeId).stream().map(this::toResponse).toList();
+    }
+
+    private boolean inMyDepartment(HrmLeaveRequest l) {
+        if (l == null || l.getEmployee() == null) return false;
+        Integer myDept = departmentScope.currentDepartmentId();
+        Integer me = departmentScope.currentEmployeeId();
+        if (me != null && me == l.getEmployee().getId()) return true;
+        return myDept != null && myDept.equals(departmentScope.departmentIdOf(l.getEmployee()));
     }
 }

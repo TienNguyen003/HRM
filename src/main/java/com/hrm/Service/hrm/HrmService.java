@@ -90,6 +90,7 @@ public class HrmService {
     RoleRepository roleRepository;
     FormulaRepository formulaRepository;
     PasswordEncoder passwordEncoder;
+    com.hrm.Service.role.DepartmentScope departmentScope;
 
     /** Only enabled in test/seeder when service is called without an HTTP principal. */
     @NonFinal
@@ -233,11 +234,46 @@ public class HrmService {
 
     /** Buộc chỉ xem dữ liệu của chính mình khi không có quyền xem toàn bộ. */
     private String scopedEmployeeId(String requested, String fullViewPermission) {
-        if (hasPermission(fullViewPermission)) return requested;
+        if (hasPermission(fullViewPermission)) {
+            // Trưởng phòng (QUẢN LÝ, không ALL): chỉ nhân viên cùng phòng / chính mình.
+            if (departmentScope.isManagerScoped()) return restrictEmployeeToMyDepartment(requested);
+            return requested;
+        }
         Integer current = currentEmployeeDbId();
         if (current == null) return "__NONE__";
         Employee me = employeeRepository.findById(current).orElse(null);
         return me == null ? "__NONE__" : me.getHrmId();
+    }
+
+    /** Trưởng phòng chỉ truy cập nhân viên cùng phòng ban (hoặc chính mình); không phòng khác. */
+    private String restrictEmployeeToMyDepartment(String requested) {
+        if (requested == null || requested.isBlank()) return requested;
+        Employee target = findEmployeeEntity(requested);
+        if (target != null && employeeInMyDepartment(target)) return requested;
+        if (isSelfEmployee(target)) return requested;
+        return "__NONE__";
+    }
+
+    /** Nhân viên thuộc phòng ban của người đang đăng nhập. */
+    private boolean employeeInMyDepartment(Employee e) {
+        if (e == null) return false;
+        Integer myDept = departmentScope.currentDepartmentId();
+        return myDept != null && myDept.equals(departmentScope.departmentIdOf(e));
+    }
+
+    /** Bản ghi thuộc về chính người đang đăng nhập. */
+    private boolean isSelfEmployee(Employee e) {
+        if (e == null) return false;
+        Integer me = departmentScope.currentEmployeeId();
+        return me != null && me == e.getId();
+    }
+
+    /** Trưởng phòng: chỉ cho phép truy cập nhân viên cùng phòng ban / chính mình. */
+    private void assertEmployeeInMyDepartment(Employee e) {
+        if (!departmentScope.isManagerScoped()) return;
+        if (e != null && isSelfEmployee(e)) return;
+        if (employeeInMyDepartment(e)) return;
+        throw new AppException(ErrorCode.UNAUTHORIZED);
     }
 
     /** hrmId (EMP-xxxxx) cua nguoi dang nhap, hoac null neu admin khong kiem nhan vien. */
@@ -250,7 +286,10 @@ public class HrmService {
 
     /** Chan truy cap du lieu cua nhan vien khac khi khong co quyen xem toan bo. */
     private void assertOwnEmployee(String employeeId, String fullViewPermission) {
-        if (hasPermission(fullViewPermission)) return;
+        if (hasPermission(fullViewPermission)) {
+            if (departmentScope.isManagerScoped()) assertEmployeeInMyDepartment(findEmployeeEntity(employeeId));
+            return;
+        }
         if (employeeId == null || employeeId.isBlank()) throw new AppException(ErrorCode.UNAUTHORIZED);
         String mine = currentHrmId();
         if (mine != null && mine.equals(employeeId)) return;
@@ -260,16 +299,27 @@ public class HrmService {
 
     /** Chan truy cap ban ghi thuoc nhan vien khac (entity co getEmployeeId() dang hrmId). */
     private void assertOwnRecord(Object entity, String fullViewPermission) {
-        if (hasPermission(fullViewPermission)) return;
-        String owner = null;
-        if (entity instanceof HrmLeaveRequest l) owner = l.getEmployeeId();
-        else if (entity instanceof HrmPayslip p) owner = p.getEmployeeId();
-        else if (entity instanceof HrmOvertimeRequest o) owner = o.getEmployeeId();
-        else if (entity instanceof HrmHrRequest h) owner = h.getEmployeeId();
-        else if (entity instanceof HrmBenefitEnrollment be) owner = be.getEmployeeId();
+        if (hasPermission(fullViewPermission)) {
+            if (departmentScope.isManagerScoped()) {
+                String owner = recordOwnerEmployeeId(entity);
+                assertEmployeeInMyDepartment(owner == null ? null : findEmployeeEntity(owner));
+            }
+            return;
+        }
+        String owner = recordOwnerEmployeeId(entity);
         String mine = currentHrmId();
         if (mine != null && mine.equals(owner)) return;
         throw new AppException(ErrorCode.UNAUTHORIZED);
+    }
+
+    /** employeeId (hrmId) của bản ghi, hoặc null nếu không xác định. */
+    private String recordOwnerEmployeeId(Object entity) {
+        if (entity instanceof HrmLeaveRequest l) return l.getEmployeeId();
+        if (entity instanceof HrmPayslip p) return p.getEmployeeId();
+        if (entity instanceof HrmOvertimeRequest o) return o.getEmployeeId();
+        if (entity instanceof HrmHrRequest h) return h.getEmployeeId();
+        if (entity instanceof HrmBenefitEnrollment be) return be.getEmployeeId();
+        return null;
     }
 
     /** Chuyen Page cua Spring Data sang contract response cua API (khong con allItems). */
@@ -456,20 +506,42 @@ public class HrmService {
                                                     String employmentType, String location, String sort,
                                                     String sortDirection, Integer page, Integer pageSize) {
         int no = pageNo(page), size = pageSize(pageSize);
+        org.springframework.data.jpa.domain.Specification<Employee> spec =
+                HrmPageSpecs.employeeDirectory(search, department, status, position, employmentType, location);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("department").get("id"), myDept));
+        }
         var result = employeeRepository.findAll(
-                HrmPageSpecs.employeeDirectory(search, department, status, position, employmentType, location),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(sort, sortDirection, "name")));
         Map<String, Object> r = pageResult(result, no, size);
-        r.put("departments", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "department"));
-        r.put("positions", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "position"));
-        r.put("locations", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "location"));
-        r.put("employmentTypes", uniqueStr(HrmJson.toMaps(employeeRepository.findAll()), "employmentType"));
+        List<Employee> all = employeeRepository.findAll();
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            all = all.stream()
+                    .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e)))
+                    .toList();
+        }
+        r.put("departments", uniqueStr(HrmJson.toMaps(all), "department"));
+        r.put("positions", uniqueStr(HrmJson.toMaps(all), "position"));
+        r.put("locations", uniqueStr(HrmJson.toMaps(all), "location"));
+        r.put("employmentTypes", uniqueStr(HrmJson.toMaps(all), "employmentType"));
         return r;
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getEmployeeSummary() {
-        List<Map<String, Object>> all = HrmJson.toMaps(employeeRepository.findAll());
+        List<Employee> employees = employeeRepository.findAll();
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            employees = employees.stream()
+                    .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e)))
+                    .toList();
+        }
+        List<Map<String, Object>> all = HrmJson.toMaps(employees);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("total", all.size());
         r.put("active", all.stream().filter(e -> "Active".equals(e.get("status"))).count());
@@ -493,6 +565,13 @@ public class HrmService {
                 throw new AppException(ErrorCode.UNAUTHORIZED);
         }
         Employee emp = requireEmployee(id);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            Integer me = departmentScope.currentEmployeeId();
+            boolean self = me != null && me == emp.getId();
+            if (!self && (myDept == null || !myDept.equals(departmentScope.departmentIdOf(emp))))
+                throw new AppException(ErrorCode.UNAUTHORIZED);
+        }
         Map<String, Object> r = HrmJson.toMap(emp);
         Integer empDbId = emp.getId();
         String empCode = emp.getHrmId();
@@ -882,6 +961,10 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getOrganizationChart() {
         List<Employee> all = employeeRepository.findAll();
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            all = all.stream().filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e))).toList();
+        }
         Employee rootEmp = all.stream().filter(e -> "Board of Directors".equals(e.getManager()))
                 .findFirst().orElse(all.isEmpty() ? null : all.get(0));
         Map<String, Object> r = new LinkedHashMap<>();
@@ -914,8 +997,16 @@ public class HrmService {
                                                     String sort, String sortDirection, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "ATT_VIEW");
         int no = pageNo(page), size = pageSize(pageSize);
+        org.springframework.data.jpa.domain.Specification<com.hrm.Entity.hrm.HrmAttendance> spec =
+                HrmPageSpecs.attendance(date, department, scopedEmployeeId, status);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("employee").get("department").get("id"), myDept));
+        }
         var result = attendanceRepository.findAll(
-                HrmPageSpecs.attendance(date, department, scopedEmployeeId, status),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(sort, sortDirection, "date")));
         return pageResult(result, no, size);
     }
@@ -923,7 +1014,16 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getAttendanceSummary() {
         String today = LocalDate.now().toString();
-        List<Map<String, Object>> all = HrmJson.toMaps(attendanceRepository.findAll());
+        List<com.hrm.Entity.hrm.HrmAttendance> records = attendanceRepository.findAll();
+        List<Employee> employeesAll = employeeRepository.findAll();
+        Integer myDept = departmentScope.isManagerScoped() ? departmentScope.currentDepartmentId() : null;
+        if (departmentScope.isManagerScoped()) {
+            records = records.stream().filter(x -> myDept != null && x.getEmployee() != null
+                    && myDept.equals(departmentScope.departmentIdOf(x.getEmployee()))).toList();
+            employeesAll = employeesAll.stream().filter(e -> myDept != null
+                    && myDept.equals(departmentScope.departmentIdOf(e))).toList();
+        }
+        List<Map<String, Object>> all = HrmJson.toMaps(records);
         List<Map<String, Object>> todayRecords = all.stream().filter(r -> today.equals(r.get("date"))).toList();
         List<Map<String, Object>> weekdayRecords = all.stream()
                 .filter(r -> !List.of("Sat", "Sun").contains(r.get("weekday"))).toList();
@@ -939,11 +1039,11 @@ public class HrmService {
         r.put("absent", todayRecords.stream().filter(x -> "Absent".equals(x.get("status"))).count());
         r.put("onLeave", todayRecords.stream().filter(x -> "On Leave".equals(x.get("status"))).count());
         r.put("remote", todayRecords.stream().filter(x -> "Working From Home".equals(x.get("status"))).count());
-        r.put("totalEmployees", employeeRepository.count());
+        r.put("totalEmployees", employeesAll.size());
         r.put("statusBreakdown", countBy);
         r.put("lateEmployees", all.stream().filter(x -> "Late".equals(x.get("status"))).limit(6).toList());
         List<Map<String, Object>> deptBreakdown = new ArrayList<>();
-        List<Map<String, Object>> employees = HrmJson.toMaps(employeeRepository.findAll());
+        List<Map<String, Object>> employees = HrmJson.toMaps(employeesAll);
         for (String name : uniqueStr(employees, "department")) {
             List<Map<String, Object>> rows = all.stream().filter(x -> name.equals(x.get("department"))).toList();
             long present = rows.stream().filter(x -> "Present".equals(x.get("status")) || "Working From Home".equals(x.get("status"))).count();
@@ -961,7 +1061,13 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getAttendanceCalendar(String month, String department) {
         String m = (month == null || month.isBlank()) ? "2026-09" : month;
-        List<Map<String, Object>> rows = HrmJson.toMaps(attendanceRepository.findAll()).stream()
+        Integer myDept = departmentScope.isManagerScoped() ? departmentScope.currentDepartmentId() : null;
+        List<com.hrm.Entity.hrm.HrmAttendance> attendance = attendanceRepository.findAll();
+        if (departmentScope.isManagerScoped()) {
+            attendance = attendance.stream().filter(x -> myDept != null && x.getEmployee() != null
+                    && myDept.equals(departmentScope.departmentIdOf(x.getEmployee()))).toList();
+        }
+        List<Map<String, Object>> rows = HrmJson.toMaps(attendance).stream()
                 .filter(r -> (department == null || department.isBlank() || department.equals(r.get("department")))
                         && str(r.get("date")).startsWith(m)).toList();
         Map<String, Map<String, Integer>> byDate = new LinkedHashMap<>();
@@ -1057,15 +1163,30 @@ public class HrmService {
                                                 String sort, String sortDirection, Integer page, Integer pageSize) {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "LEAVE_VIEW");
         int no = pageNo(page), size = pageSize(pageSize);
+        org.springframework.data.jpa.domain.Specification<com.hrm.Entity.hrm.HrmLeaveRequest> spec =
+                HrmPageSpecs.leave(search, status, type, scopedEmployeeId);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("employee").get("department").get("id"), myDept));
+        }
         var result = leaveRequestRepository.findAll(
-                HrmPageSpecs.leave(search, status, type, scopedEmployeeId),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(sort, sortDirection, "id")));
         return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getLeaveSummary() {
-        List<Map<String, Object>> all = HrmJson.toMaps(leaveRequestRepository.findAll());
+        List<com.hrm.Entity.hrm.HrmLeaveRequest> reqs = leaveRequestRepository.findAll();
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            reqs = reqs.stream().filter(l -> myDept != null
+                    && l.getEmployee() != null
+                    && myDept.equals(departmentScope.departmentIdOf(l.getEmployee()))).toList();
+        }
+        List<Map<String, Object>> all = HrmJson.toMaps(reqs);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("total", all.size());
         r.put("pending", all.stream().filter(x -> "Pending".equals(x.get("status"))).count());
@@ -1097,6 +1218,12 @@ public class HrmService {
         Employee filterEmployee = findEmployeeEntity(scoped);
         List<HrmLeaveBalance> balances = filterEmployee == null
                 ? leaveBalanceRepository.findAll() : leaveBalanceRepository.findByEmployee_Id(filterEmployee.getId());
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            balances = balances.stream().filter(b -> myDept != null
+                    && b.getEmployee() != null
+                    && myDept.equals(departmentScope.departmentIdOf(b.getEmployee()))).toList();
+        }
         List<Map<String, Object>> result = new ArrayList<>();
         for (HrmLeaveBalance b : balances) {
             Map<String, Object> m = HrmJson.toMap(b);
@@ -1241,6 +1368,16 @@ public class HrmService {
         r.put("candidates", HrmJson.toMaps(candidateRepository.findAll()));
         r.put("positions", HrmJson.toMaps(positionRepository.findAll()));
         return r;
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getAllPositions() {
+        return HrmJson.toMaps(positionRepository.findAll());
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getAllCandidates() {
+        return HrmJson.toMaps(candidateRepository.findAll());
     }
 
     @Transactional(readOnly = true)
@@ -1855,15 +1992,29 @@ public class HrmService {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "OT_VIEW");
         int no = pageNo(page), size = pageSize(pageSize);
         String filterEmployee = "__NONE__".equals(scopedEmployeeId) ? null : scopedEmployeeId;
+        org.springframework.data.jpa.domain.Specification<com.hrm.Entity.hrm.HrmOvertimeRequest> spec =
+                HrmPageSpecs.overtime(filterEmployee, department, status);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("employee").get("department").get("id"), myDept));
+        }
         var result = overtimeRepository.findAll(
-                HrmPageSpecs.overtime(filterEmployee, department, status),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "date")));
         return pageResult(result, no, size);
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getOvertimeSummary() {
-        List<Map<String, Object>> all = HrmJson.toMaps(overtimeRepository.findAll());
+        List<com.hrm.Entity.hrm.HrmOvertimeRequest> ots = overtimeRepository.findAll();
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            ots = ots.stream().filter(o -> myDept != null && o.getEmployee() != null
+                    && myDept.equals(departmentScope.departmentIdOf(o.getEmployee()))).toList();
+        }
+        List<Map<String, Object>> all = HrmJson.toMaps(ots);
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("total", all.size());
         r.put("pending", all.stream().filter(x -> "Pending".equals(x.get("status"))).count());
@@ -2046,8 +2197,16 @@ public class HrmService {
         int no = pageNo(page), size = pageSize(pageSize);
         String filterEmployee = "__NONE__".equals(scopedEmployeeId) ? null : scopedEmployeeId;
         if ("__NONE__".equals(scopedEmployeeId)) return pageResult(Page.empty(), no, size);
+        org.springframework.data.jpa.domain.Specification<com.hrm.Entity.hrm.HrmPayslip> spec =
+                HrmPageSpecs.payslip(filterEmployee, month);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("employee").get("department").get("id"), myDept));
+        }
         var result = payslipRepository.findAll(
-                HrmPageSpecs.payslip(filterEmployee, month),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "month")));
         return pageResult(result, no, size);
     }
@@ -2066,8 +2225,16 @@ public class HrmService {
         int no = pageNo(page), size = pageSize(pageSize);
         String scoped = scopedEmployeeId(employeeId, "ONBOARDING_VIEW");
         if ("__NONE__".equals(scoped)) return pageResult(Page.empty(), no, size);
+        org.springframework.data.jpa.domain.Specification<com.hrm.Entity.hrm.HrmOnboardingTask> spec =
+                HrmPageSpecs.task(scoped, status);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("employee").get("department").get("id"), myDept));
+        }
         var result = onboardingRepository.findAll(
-                HrmPageSpecs.task(scoped, status),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "id")));
         return pageResult(result, no, size);
     }
@@ -2344,8 +2511,21 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getBenefitEnrollments(String employeeId) {
         String scoped = scopedEmployeeId(employeeId, "BENEFIT_VIEW");
-        List<HrmBenefitEnrollment> items = "__NONE__".equals(scoped) ? List.of()
-                : benefitEnrollmentRepository.findAllByEmployeeId(scoped);
+        List<HrmBenefitEnrollment> items;
+        if ("__NONE__".equals(scoped)) {
+            items = List.of();
+        } else {
+            List<HrmBenefitEnrollment> found = (scoped == null || scoped.isBlank())
+                    ? benefitEnrollmentRepository.findAll() : benefitEnrollmentRepository.findAllByEmployeeId(scoped);
+            if (departmentScope.isManagerScoped()) {
+                Integer myDept = departmentScope.currentDepartmentId();
+                found = found.stream().filter(b -> {
+                    Employee e = findEmployeeEntity(b.getEmployeeId());
+                    return e != null && myDept != null && myDept.equals(departmentScope.departmentIdOf(e));
+                }).toList();
+            }
+            items = found;
+        }
         Map<String, Object> r = new LinkedHashMap<>();
         r.put("items", HrmJson.toMaps(items));
         return r;
@@ -2380,8 +2560,17 @@ public class HrmService {
         String scopedEmployeeId = scopedEmployeeId(employeeId, "HR_REQUEST_VIEW");
         int no = pageNo(page), size = pageSize(pageSize);
         if ("__NONE__".equals(scopedEmployeeId)) return pageResult(Page.empty(), no, size);
+        org.springframework.data.jpa.domain.Specification<com.hrm.Entity.hrm.HrmHrRequest> spec =
+                HrmPageSpecs.hrRequest(status, scopedEmployeeId);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            spec = spec.and((root, query, cb) -> myDept == null
+                    ? cb.disjunction()
+                    : cb.and(cb.isNotNull(root.get("employee")),
+                            cb.equal(root.get("employee").get("department").get("id"), myDept)));
+        }
         var result = hrRequestRepository.findAll(
-                HrmPageSpecs.hrRequest(status, scopedEmployeeId),
+                spec,
                 PageRequest.of(no - 1, size, HrmPageSpecs.sort(null, "desc", "id")));
         return pageResult(result, no, size);
     }

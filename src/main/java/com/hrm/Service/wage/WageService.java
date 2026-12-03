@@ -33,6 +33,7 @@ public class WageService {
     WageMapper wageMapper;
     EmployeeRepository employeeRepository;
     WageCateRepository wageCateRepository;
+    com.hrm.Service.role.DepartmentScope departmentScope;
 
     // thêm danh sách
     public List<WageRespone> create(List<WageRequest> requests) {
@@ -77,6 +78,14 @@ public class WageService {
 
     // lấy theo id
     public List<WageRespone> getWage(Integer employeeId) {
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            Employee e = employeeId == null ? null : employeeRepository.findById(employeeId).orElse(null);
+            Integer me = departmentScope.currentEmployeeId();
+            boolean self = me != null && me.equals(employeeId);
+            if (!self && (e == null || myDept == null || !myDept.equals(departmentScope.departmentIdOf(e))))
+                return List.of();
+        }
         return wageRepository.findByEmployee(employeeId)
                 .stream().map(wageMapper::toWageRespone).toList();
     }

@@ -31,6 +31,7 @@ public class ReportService {
     HrmLeaveRequestRepository leaveRequestRepository;
     PayrollRepository payrollRepository;
     JobPostingRepository jobPostingRepository;
+    com.hrm.Service.role.DepartmentScope departmentScope;
 
     static final int LEAVE_PENDING = 0;
     static final int LEAVE_APPROVED = 1;
@@ -40,10 +41,19 @@ public class ReportService {
     // báo cáo lương: tổng lương, số nhân viên, lương trung bình
     public PayrollReport generatePayroll() {
         List<Payroll> payrolls = payrollRepository.findAll();
+        long totalEmployees;
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            payrolls = payrolls.stream().filter(p -> myDept != null && p.getEmployee() != null
+                    && myDept.equals(departmentScope.departmentIdOf(p.getEmployee()))).toList();
+            totalEmployees = employeeRepository.findAll().stream()
+                    .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e))).count();
+        } else {
+            totalEmployees = employeeRepository.count();
+        }
         double totalPayroll = payrolls.stream()
                 .mapToDouble(payroll -> parseNumber(payroll.getTotalSalary()))
                 .sum();
-        long totalEmployees = employeeRepository.count();
 
         return PayrollReport.builder()
                 .title("Báo cáo lương")

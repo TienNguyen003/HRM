@@ -35,6 +35,7 @@ public class PayrollService {
     PayRollMapper payRollMapper;
     EmployeeRepository employeeRepository;
     BankRepository bankRepository;
+    com.hrm.Service.role.DepartmentScope departmentScope;
 
     // thêm danh sách
     public PayrollRespone create(PayrollRequest request){
@@ -94,13 +95,15 @@ public class PayrollService {
     // lấy ra tất cả
     public List<PayrollRespone> getAllPayroll(){
         return payrollRepository.findAll()
-                .stream().map(payRollMapper::toPayRollRespone).toList();
+                .stream().filter(this::inMyDepartment).map(payRollMapper::toPayRollRespone).toList();
     }
 
     // lấy theo id
     public PayrollRespone getPayroll(int wageIdEmployee){
-        return payRollMapper.toPayRollRespone(payrollRepository.findById(wageIdEmployee)
-                .orElseThrow(() -> new AppException(ErrorCode.WAGE_NOT_EXISTED)));
+        Payroll payroll = payrollRepository.findById(wageIdEmployee)
+                .orElseThrow(() -> new AppException(ErrorCode.WAGE_NOT_EXISTED));
+        if (!inMyDepartment(payroll)) throw new AppException(ErrorCode.UNAUTHORIZED);
+        return payRollMapper.toPayRollRespone(payroll);
     }
 
     // tìm kiếm
@@ -123,6 +126,16 @@ public class PayrollService {
     // xóa
     public void deletPayroll(int payrollId){
         payrollRepository.deleteById(payrollId);
+    }
+
+    private boolean inMyDepartment(Payroll payroll) {
+        if (!departmentScope.isManagerScoped()) return true;
+        if (payroll == null) return false;
+        Integer myDept = departmentScope.currentDepartmentId();
+        if (myDept != null && payroll.getEmployee() != null
+                && myDept.equals(departmentScope.departmentIdOf(payroll.getEmployee()))) return true;
+        Integer me = departmentScope.currentEmployeeId();
+        return me != null && payroll.getEmployee() != null && me == payroll.getEmployee().getId();
     }
 
 }

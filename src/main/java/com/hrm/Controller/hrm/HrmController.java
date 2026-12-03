@@ -190,6 +190,22 @@ public class HrmController {
     }
 
     @PreAuthorize("@requiredPermission.checkPermission('REC_VIEW')")
+    @GetMapping("/recruitment/positions")
+    ApiResponse<List<Map<String, Object>>> listPositions() {
+        return ApiResponse.<List<Map<String, Object>>>builder()
+                .result(hrmService.getAllPositions())
+                .build();
+    }
+
+    @PreAuthorize("@requiredPermission.checkPermission('REC_VIEW')")
+    @GetMapping("/recruitment/candidates")
+    ApiResponse<List<Map<String, Object>>> listCandidates() {
+        return ApiResponse.<List<Map<String, Object>>>builder()
+                .result(hrmService.getAllCandidates())
+                .build();
+    }
+
+    @PreAuthorize("@requiredPermission.checkPermission('REC_VIEW')")
     @GetMapping("/recruitment/candidates/{id}")
     ApiResponse<Map<String, Object>> getCandidateById(@PathVariable String id) {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.getCandidateById(id)).build();

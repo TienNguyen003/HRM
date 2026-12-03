@@ -30,6 +30,7 @@ public class EmployeeService {
     DepartmentRepository departmentRepository;
     UserRepository userRepository;
     FormulaRepository formulaRepository;
+    com.hrm.Service.role.DepartmentScope departmentScope;
 
     // thêm danh sách
     public EmployeeRespone createB(EmployeeRequest request, String username) {
@@ -70,14 +71,32 @@ public class EmployeeService {
     // lấy ra tất cả
     public List<EmployeeRespone> getAllB(int pageNumber, int pageSize) {
         Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            java.util.List<Employee> scoped = employeeRepository.findAll().stream()
+                    .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e)))
+                    .toList();
+            int from = Math.max(0, (pageNumber - 1) * pageSize);
+            if (from >= scoped.size()) return java.util.List.of();
+            return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
+                    .stream().map(employeeMapper::toEmployeeRespone).toList();
+        }
         return employeeRepository.findAll(pageable)
                 .stream().map(employeeMapper::toEmployeeRespone).toList();
     }
 
     // lấy theo id
     public EmployeeRespone getById(int id) {
-        return employeeMapper.toEmployeeRespone(employeeRepository.findById(id)
-                .orElseThrow(() -> new AppException(ErrorCode.EMPLOYEE_NOT_EXISTED)));
+        Employee emp = employeeRepository.findById(id)
+                .orElseThrow(() -> new AppException(ErrorCode.EMPLOYEE_NOT_EXISTED));
+        if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
+            Integer me = departmentScope.currentEmployeeId();
+            boolean self = me != null && me == emp.getId();
+            if (!self && (myDept == null || !myDept.equals(departmentScope.departmentIdOf(emp))))
+                throw new AppException(ErrorCode.UNAUTHORIZED);
+        }
+        return employeeMapper.toEmployeeRespone(emp);
     }
 
     // xóa

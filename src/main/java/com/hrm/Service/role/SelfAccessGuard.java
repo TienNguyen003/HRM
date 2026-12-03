@@ -26,6 +26,8 @@ import org.springframework.stereotype.Component;
 public class SelfAccessGuard {
     RequiredPermission requiredPermission;
     UserRepository userRepository;
+    com.hrm.repository.user.EmployeeRepository employeeRepository;
+    DepartmentScope departmentScope;
 
     /** Cho phép nếu có fullPermission, hoặc employeeId là của chính người đăng nhập. */
     public void requireEmployee(int employeeId, String fullPermission) {
@@ -45,7 +47,13 @@ public class SelfAccessGuard {
 
     /** Dùng trong SpEL: có quyền quản lý hoặc đang truy cập dữ liệu của chính mình. */
     public boolean canReadEmployee(int employeeId, String fullPermission) {
-        if (requiredPermission.checkPermission(fullPermission)) return true;
+        if (requiredPermission.checkPermission(fullPermission)) {
+            if (departmentScope.isManagerScoped()) {
+                com.hrm.Entity.user.Employee target = employeeRepository.findById(employeeId).orElse(null);
+                return departmentScope.canReadEmployee(target);
+            }
+            return true;
+        }
         Integer mine = currentEmployeeId();
         return mine != null && mine == employeeId;
     }
