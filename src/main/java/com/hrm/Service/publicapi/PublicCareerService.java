@@ -223,9 +223,15 @@ public class PublicCareerService {
         cvRecord.setLinkFile(cvUrl);
         cvRecord.setStatus(0);
         cvRecord.setUpdateTime(java.time.LocalDateTime.now());
-        cvRecord.setJobId(Integer.parseInt(position.getId().replaceAll("\\D+", "")));
+        cvRecord.setPositionId(position.getId());
+        cvRecord.setRecruitmentCandidateId(candidate.getId());
+        cvRecord.setJobId(Integer.parseInt(position.getId().replaceAll("\\D+", ""))); // legacy
         cvRecord.setStage(0);
         disqualifiedRepository.save(cvRecord);
+
+        candidate.getAttributes().put("screeningCandidateId", cvRecord.getId());
+        candidate.getAttributes().put("disqualifiedId", cvRecord.getId());
+        candidateRepository.save(candidate);
 
         position.setCandidates(position.getCandidates() + 1);
         positionRepository.save(position);
@@ -233,6 +239,8 @@ public class PublicCareerService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", candidate.getId());
         result.put("status", "Applied");
+        result.put("screeningCandidateId", cvRecord.getId());
+        result.put("recruitmentCandidateId", candidate.getId());
         return result;
     }
 

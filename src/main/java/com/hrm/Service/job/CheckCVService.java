@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -38,7 +39,7 @@ public class CheckCVService {
 
     /** Giữ tương thích client cũ: tiêu chí do client truyền. */
     public List<Map<String, Object>> uploadCV(MultipartFile[] file, List<Map<String, String>> data) {
-        return uploadCV(file, data, null);
+        return uploadCV(file, data, null, null);
     }
 
     /**
@@ -46,11 +47,17 @@ public class CheckCVService {
      * không còn tin vào dữ liệu do client gửi lên.
      */
     public List<Map<String, Object>> uploadCV(MultipartFile[] file, List<Map<String, String>> data, Integer assessmentId) {
+        return uploadCV(file, data, assessmentId, null);
+    }
+
+    public List<Map<String, Object>> uploadCV(MultipartFile[] file, List<Map<String, String>> data, Integer assessmentId, String positionId) {
         if (assessmentId == null && (data == null || data.isEmpty()))
             throw new AppException(ErrorCode.CV_SCORE_INVALID, "Cần truyền assessmentId hoặc danh sách tiêu chí");
         List<Map<String, String>> criteria = assessmentId == null ? data : criteriaFromAssessment(assessmentId);
         Assessment assessment = assessmentId == null ? null : assessmentRepository.findById(assessmentId)
                 .orElseThrow(() -> new AppException(ErrorCode.CV_ASSESSMENT_NOT_FOUND));
+        String effectivePositionId = (positionId != null && !positionId.isBlank()) ? positionId
+                : (assessment == null ? null : assessment.getPositionId());
         try {
             List<Map<String, Object>> results = new ArrayList<>();
 
@@ -60,73 +67,133 @@ public class CheckCVService {
 
                 Map<String, String> info = getInfo(content);
 
-                boolean checkCVExit = disqualifiedService.getDisqualified(info.get("email"), info.get("phone"));
-                if (checkCVExit) {
-                    Map<String, Object> result = new HashMap<>();
-                    result.put("fileName", files.getOriginalFilename());
-                    result.put("requirements", "CV đã bị loại");
+                Disqualified duplicate = disqualifiedService.findDuplicate(info.get("email"), info.get("phone"), effectivePositionId, assessmentId);
+                if (duplicate != null) {
+                    Map<String, Object> result = baseResult(files, info, assessmentId, effectivePositionId, assessment);
+                    result.put("duplicate", true);
+                    result.put("disqualifiedId", duplicate.getId());
+                    result.put("recruitmentCandidateId", duplicate.getRecruitmentCandidateId());
+                    result.put("linkFile", duplicate.getLinkFile());
+                    result.put("status", duplicate.getStatus());
+                    result.put("stage", duplicate.getStage());
+                    result.put("requirements", "CV đã tồn tại trong hệ thống sàng lọc");
+                    result.put("criteria", List.of());
                     results.add(result);
-                    return results;
+                    continue;
                 }
 
                 List<Map<String, String>> itemsWithRequireZero = new ArrayList<>();
-                List<Map<String, String>> matchesRequirements = new ArrayList<>();
+                List<Map<String, Object>> criteriaDetails = new ArrayList<>();
 
                 int flagRequireObli = 0;
                 int flagRequireObliCount = 0;
                 int flagTotal = 0;
                 int flagCheck = 0;
+                double totalScore = 0;
+                double maxScore = 0;
+                boolean mandatoryMissing = false;
 
                 for (Map<String, String> item : criteria) {
-                    if ("1".equals(item.get("require"))) {
+                    int weight = parseInt(item.get("weight"), 1);
+                    boolean mandatory = "1".equals(item.get("require"));
+                    String keyword = item.get("value");
+                    boolean contains = content.toLowerCase().contains(keyword.toLowerCase());
+                    double score = contains ? weight : 0;
+                    maxScore += weight;
+                    totalScore += score;
+
+                    Map<String, Object> detail = new LinkedHashMap<>();
+                    detail.put("name", item.get("name"));
+                    detail.put("keyword", keyword);
+                    detail.put("mandatory", mandatory);
+                    detail.put("weight", weight);
+                    detail.put("matched", contains);
+                    detail.put("score", score);
+                    detail.put("message", String.format("Từ khóa \"%s\" %s", keyword, contains ? "xuất hiện" : "không xuất hiện"));
+
+                    if (mandatory) {
                         flagRequireObli++;
-                        boolean contains = content.toLowerCase().contains(item.get("value").toLowerCase());
-                        String message = String.format("Từ khóa \"%s\" %s",
-                                item.get("value"),
-                                contains ? "xuất hiện" : "không xuất hiện");
-                        flagRequireObliCount = contains ? flagRequireObliCount + 1 : flagRequireObliCount;
-                        Map<String, String> newItem = new HashMap<>();
-                        newItem.put("message", message);
-                        matchesRequirements.add(newItem);
+                        if (contains) flagRequireObliCount++;
+                        else mandatoryMissing = true;
+                        criteriaDetails.add(detail);
                     } else {
                         itemsWithRequireZero.add(item);
+                        criteriaDetails.add(detail);
                     }
                 }
 
                 if (!itemsWithRequireZero.isEmpty()) {
                     List<Map<String, String>> zeroRequirementResults = checkAgainstRequirements(content, text, itemsWithRequireZero);
-
                     Map<String, String> lastMessage = zeroRequirementResults.get(zeroRequirementResults.size() - 1);
                     flagTotal = lastMessage.get("flagTotal") != null ? Integer.parseInt(lastMessage.get("flagTotal")) : 0;
                     flagCheck = lastMessage.get("flagCheck") != null ? Integer.parseInt(lastMessage.get("flagCheck")) : 0;
-
-                    matchesRequirements.addAll(zeroRequirementResults);
                 }
 
-                boolean flagRemove = flagCheck + flagRequireObliCount > (flagTotal + flagRequireObli) / 2;
+                int totalChecks = flagTotal + flagRequireObli;
+                int passedChecks = flagCheck + flagRequireObliCount;
+                boolean passed = !mandatoryMissing && (totalChecks == 0 || passedChecks > totalChecks / 2);
+                int status = passed ? 1 : 2;
+                int stage = passed ? 1 : 4;
 
                 Disqualified disqualified = Disqualified.builder()
                         .dob(info.get("dob"))
                         .email(info.get("email"))
                         .phone(info.get("phone"))
-                        .status(flagRemove ? 1 : 2)
+                        .status(status)
                         .jobId(assessment == null ? null : assessment.getJobId())
-                        .stage(flagRemove ? 4 : 0)
+                        .jobPostingId(assessment == null ? null : assessment.getJobId())
+                        .assessmentId(assessmentId)
+                        .positionId(effectivePositionId)
+                        .stage(stage)
                         .build();
-                disqualifiedService.createDisqualified(disqualified, files, files.getName());
+                Disqualified saved = disqualifiedService.createDisqualified(disqualified, files, files.getName());
 
-                Map<String, Object> result = new HashMap<>();
-                result.put("fileName", files.getOriginalFilename());
-                result.put("requirements", matchesRequirements);
+                Map<String, Object> result = baseResult(files, info, assessmentId, effectivePositionId, assessment);
+                result.put("duplicate", false);
+                result.put("disqualifiedId", saved.getId());
+                result.put("recruitmentCandidateId", saved.getRecruitmentCandidateId());
+                result.put("linkFile", saved.getLinkFile());
+                result.put("status", saved.getStatus());
+                result.put("stage", saved.getStage());
+                result.put("passed", passed);
+                result.put("totalScore", totalScore);
+                result.put("maxScore", maxScore);
+                result.put("percentage", maxScore == 0 ? 0 : (int) Math.round(totalScore / maxScore * 100));
+                result.put("criteria", criteriaDetails);
+                // backward-compatible field
+                result.put("requirements", criteriaDetails.stream()
+                        .filter(d -> d.get("message") != null)
+                        .map(d -> Map.of("message", String.valueOf(d.get("message"))))
+                        .toList());
 
                 results.add(result);
             }
 
             return results;
-        } catch (IOException ignored) {
-
+        } catch (IOException e) {
+            throw new AppException(ErrorCode.HRM_INVALID_REQUEST, "Không thể đọc file CV: " + e.getMessage());
         }
-        return null;
+    }
+
+    private Map<String, Object> baseResult(MultipartFile file, Map<String, String> info, Integer assessmentId, String positionId, Assessment assessment) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("fileName", file.getOriginalFilename());
+        result.put("email", info.get("email"));
+        result.put("phone", info.get("phone"));
+        result.put("dob", info.get("dob"));
+        result.put("assessmentId", assessmentId);
+        result.put("positionId", positionId);
+        result.put("jobPostingId", assessment == null ? null : assessment.getJobId());
+        result.put("jobId", assessment == null ? null : assessment.getJobId());
+        return result;
+    }
+
+    private int parseInt(String value, int defaultValue) {
+        try {
+            return value == null ? defaultValue : Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
     }
 
     /** Chuyển Requirements trong DB sang format tiêu chí mà logic lọc CV đang dùng. */

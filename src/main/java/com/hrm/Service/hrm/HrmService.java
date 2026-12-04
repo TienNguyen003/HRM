@@ -20,6 +20,11 @@ import com.hrm.Service.role.PermissionCatalog;
 import com.hrm.Service.role.RoleGuard;
 import com.hrm.repository.user.UserRepository;
 import com.hrm.repository.wage.FormulaRepository;
+import com.hrm.repository.day_off.DayOffRepository;
+import com.hrm.repository.day_off.HolidayRepository;
+import com.hrm.repository.job.DisqualifiedRepository;
+import com.hrm.Entity.day_off.DayOffCategories;
+import com.hrm.Entity.day_off.Holiday;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -60,6 +65,7 @@ public class HrmService {
     HrmActivityLogRepository activityLogRepository;
     HrmCandidateRepository candidateRepository;
     HrmInterviewRepository interviewRepository;
+    DisqualifiedRepository disqualifiedRepository;
     HrmPositionRepository positionRepository;
     HrmGoalRepository goalRepository;
     HrmKpiRepository kpiRepository;
@@ -91,6 +97,8 @@ public class HrmService {
     FormulaRepository formulaRepository;
     PasswordEncoder passwordEncoder;
     com.hrm.Service.role.DepartmentScope departmentScope;
+    DayOffRepository dayOffRepository;
+    HolidayRepository holidayRepository;
 
     /** Only enabled in test/seeder when service is called without an HTTP principal. */
     @NonFinal
@@ -436,9 +444,62 @@ public class HrmService {
         }
     }
 
+    private LocalDate parseIsoDateOrNull(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    /** Số ngày nghỉ tính phí: loại trừ các ngày nằm trong lịch nghỉ lễ (Holiday). */
+    private int countChargeableLeaveDays(LocalDate start, LocalDate end) {
+        List<Holiday> holidays = holidayRepository.findAll();
+        int days = 0;
+        for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+            final LocalDate current = d;
+            boolean isHoliday = holidays.stream().anyMatch(h -> {
+                LocalDate hs = parseIsoDateOrNull(h.getStartTime());
+                LocalDate he = parseIsoDateOrNull(h.getEndTime());
+                return hs != null && he != null && !current.isBefore(hs) && !current.isAfter(he);
+            });
+            if (!isHoliday) days++;
+        }
+        return days;
+    }
+
+    /** Tính số ngày nghỉ tính phí từ chuỗi ngày, có loại trừ ngày lễ. */
+    public int getChargeableLeaveDays(String start, String end) {
+        requireIsoDate(start, "start");
+        requireIsoDate(end, "end");
+        LocalDate s = LocalDate.parse(start);
+        LocalDate e = LocalDate.parse(end);
+        if (s.isAfter(e)) invalidRequest("NgA�y kết thA�c phải sau hoặc bằng ngA�y bắt đầu.");
+        int days = countChargeableLeaveDays(s, e);
+        if (days <= 0) invalidRequest("Khoảng thời gian nghỉ chỉ gồm ngày lễ/ngày không tính phép. Vui lòng chọn lại.");
+        return days;
+    }
+
     private List<String> referenceValues(String category) {
-        return referenceDataRepository.findByCategoryOrderBySortOrderAsc(category).stream()
-                .map(HrmReferenceData::getCode).toList();
+        List<String> fromReference = referenceDataRepository.findByCategoryOrderBySortOrderAsc(category).stream()
+                .map(HrmReferenceData::getCode)
+                .filter(Objects::nonNull)
+                .toList();
+        if (!"leaveTypes".equals(category)) return fromReference;
+
+        List<String> fromCategories = dayOffRepository.getAllDayOff().stream()
+                .map(DayOffCategories::getNameDay)
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+        if (fromCategories.isEmpty()) return fromReference;
+
+        LinkedHashSet<String> merged = new LinkedHashSet<>(fromCategories);
+        merged.addAll(fromReference);
+        return new ArrayList<>(merged);
     }
 
     private void requireIn(String value, String category, String label) {
@@ -1281,9 +1342,14 @@ public class HrmService {
         String end = str(payload.get("end"));
         requireIsoDate(start, "start");
         requireIsoDate(end, "end");
-        if (start.compareTo(end) > 0) invalidRequest("NgA�y kết thA�c phải sau hoặc bằng ngA�y bắt đầu.");
-        int days = intOf(payload.get("days"), 0);
-        if (days <= 0) invalidRequest("Số ngA�y nghỉ phải lớn hơn 0.");
+        LocalDate startDate = LocalDate.parse(start);
+        LocalDate endDate = LocalDate.parse(end);
+        if (startDate.isAfter(endDate)) invalidRequest("NgA�y kết thA�c phải sau hoặc bằng ngA�y bắt đầu.");
+        int requestedDays = intOf(payload.get("days"), 0);
+        if (payload.containsKey("days") && requestedDays <= 0)
+            invalidRequest("Số ngA�y nghỉ phải lớn hơn 0.");
+        int days = countChargeableLeaveDays(startDate, endDate);
+        if (days <= 0) invalidRequest("Khoảng thời gian nghỉ chỉ gồm ngày lễ/ngày không tính phép. Vui lòng chọn lại.");
 
         String id = nextIdFor(leaveRequestRepository.findAll().stream().map(HrmLeaveRequest::getId).toList(), "LV", 3, 1);
         HrmLeaveRequest item = new HrmLeaveRequest();
@@ -1407,6 +1473,12 @@ public class HrmService {
         if (candidate == null) notFound("Ứng viA�n");
         Map<String, Object> r = HrmJson.toMap(candidate);
         r.put("interviews", HrmJson.toMaps(interviewRepository.findAllByCandidate_Id(id)));
+        List<com.hrm.Entity.job.Disqualified> screenings = disqualifiedRepository.findByRecruitmentCandidateId(id);
+        Map<String, Object> screening = new LinkedHashMap<>();
+        screening.put("latestDisqualifiedId", screenings.stream().map(com.hrm.Entity.job.Disqualified::getId).reduce((a, b) -> b).orElse(null));
+        screening.put("disqualifiedIds", screenings.stream().map(com.hrm.Entity.job.Disqualified::getId).toList());
+        screening.put("items", screenings);
+        r.put("screening", screening);
         return r;
     }
 

@@ -13,8 +13,10 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/** @deprecated Dùng /api/cv/screening-candidates. Giữ lại để backward-compatible. */
+@Deprecated
 @RestController
-@RequestMapping("${api.prefix}disqualified")
+@RequestMapping({"${api.prefix}disqualified", "${api.prefix}cv/disqualified"})
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
 public class DisqualifiedController {

@@ -28,7 +28,21 @@ public class Disqualified {
     LocalDateTime updateTime;
 
     // pipeline tuyển dụng
-    Integer jobId;      // tin tuyển dụng đang theo (nullable)
-    int stage = 0;      // 0 mới, 1 sàng lọc, 2 phỏng vấn, 3 tuyển, 4 loại
+    /** @deprecated Dùng positionId/jobPostingId. Giữ để backward-compatible. */
+    Integer jobId;      // legacy: có thể là JobPosting.id hoặc số parse từ HrmPosition
+
+    /** HrmPosition.id (POS-*) - vị trí tuyển dụng HRM master. */
+    String positionId;
+
+    /** JobPosting.id - tin tuyển dụng domain job/assessment legacy. */
+    Integer jobPostingId;
+
+    /** Assessment.id dùng cho lần sàng lọc/chấm điểm gần nhất. */
+    Integer assessmentId;
+
+    /** HrmCandidate.id (CAN-*) - liên kết sang ứng viên master tuyển dụng. */
+    String recruitmentCandidateId;
+
+    int stage = 0;      // 0 mới, 1 đã sàng lọc, 2 phỏng vấn, 3 đề xuất tuyển, 4 loại
     String interviewTime;
 }

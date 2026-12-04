@@ -75,34 +75,73 @@ public class CvAssessmentService {
             maxScore += r.getWeight();
         }
 
+        com.hrm.Entity.job.Disqualified disqualified = disqualifiedRepository.findById(candidateId).orElse(null);
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("candidateId", candidateId);
+        result.put("disqualifiedId", candidateId);
+        result.put("candidateId", candidateId); // legacy alias
+        result.put("recruitmentCandidateId", disqualified != null ? disqualified.getRecruitmentCandidateId() : null);
         result.put("assessmentId", assessment.getId());
+        result.put("positionId", disqualified != null ? disqualified.getPositionId() : null);
+        result.put("jobPostingId", disqualified != null ? (disqualified.getJobPostingId() != null ? disqualified.getJobPostingId() : disqualified.getJobId()) : null);
         result.put("scores", saved.stream().map(s -> {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("requirementId", s.getRequirementId());
             m.put("title", requirements.get(s.getRequirementId()).getTitle());
             m.put("score", s.getScore());
             m.put("max", requirements.get(s.getRequirementId()).getWeight());
+            m.put("weight", requirements.get(s.getRequirementId()).getWeight());
+            m.put("mandatory", requirements.get(s.getRequirementId()).isMandatory());
             m.put("comment", s.getComment());
+            m.put("assessedBy", s.getAssessedBy());
+            m.put("assessedAt", s.getAssessedAt());
             return m;
         }).toList());
         result.put("totalScore", totalScore);
         result.put("maxScore", maxScore);
         result.put("percentage", maxScore == 0 ? 0 : (int) Math.round(totalScore / maxScore * 100));
+        result.put("passed", maxScore > 0 && totalScore / maxScore >= 0.5);
         return result;
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getScores(int candidateId) {
-        if (!disqualifiedRepository.existsById(candidateId))
-            throw new AppException(ErrorCode.CV_NOT_EXISTED);
+        com.hrm.Entity.job.Disqualified disqualified = disqualifiedRepository.findById(candidateId)
+                .orElseThrow(() -> new AppException(ErrorCode.CV_NOT_EXISTED));
         List<CvAssessmentScore> scores = scoreRepository.findByCandidateIdOrderByRequirementIdAsc(candidateId);
         double total = scores.stream().mapToDouble(CvAssessmentScore::getScore).sum();
+        double maxScore = 0;
+        Integer assessmentId = null;
+        List<Map<String, Object>> scoreItems = new ArrayList<>();
+        for (CvAssessmentScore s : scores) {
+            Requirements req = requireRepository.findById(s.getRequirementId()).orElse(null);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("requirementId", s.getRequirementId());
+            m.put("title", req != null ? req.getTitle() : null);
+            m.put("score", s.getScore());
+            m.put("max", req != null ? req.getWeight() : null);
+            m.put("weight", req != null ? req.getWeight() : null);
+            m.put("mandatory", req != null && req.isMandatory());
+            m.put("comment", s.getComment());
+            m.put("assessedBy", s.getAssessedBy());
+            m.put("assessedAt", s.getAssessedAt());
+            scoreItems.add(m);
+            if (req != null) {
+                maxScore += req.getWeight();
+                assessmentId = req.getAssessmentId();
+            }
+        }
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("candidateId", candidateId);
-        result.put("scores", scores);
+        result.put("disqualifiedId", candidateId);
+        result.put("candidateId", candidateId); // legacy alias
+        result.put("recruitmentCandidateId", disqualified.getRecruitmentCandidateId());
+        result.put("assessmentId", assessmentId);
+        result.put("positionId", disqualified.getPositionId());
+        result.put("jobPostingId", disqualified.getJobPostingId() != null ? disqualified.getJobPostingId() : disqualified.getJobId());
+        result.put("scores", scoreItems);
         result.put("totalScore", total);
+        result.put("maxScore", maxScore);
+        result.put("percentage", maxScore == 0 ? 0 : (int) Math.round(total / maxScore * 100));
+        result.put("passed", maxScore > 0 && total / maxScore >= 0.5);
         return result;
     }
 

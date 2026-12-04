@@ -34,4 +34,8 @@ public class Assessment {
     /** Tin tuyển dụng áp dụng bộ tiêu chí này (nullable). */
     @Column(name = "job_id")
     Integer jobId;
+
+    /** HrmPosition.id (POS-*) - vị trí tuyển dụng HRM master. */
+    @Column(name = "position_id")
+    String positionId;
 }

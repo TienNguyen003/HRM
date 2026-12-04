@@ -33,9 +33,10 @@ public class CheckCVController {
     @PostMapping("/filter")
     public ApiResponse<List<Map<String, Object>>> uploadCv(@RequestParam("file") MultipartFile[] file,
                                                            @RequestPart(required = false) List<Map<String, String>> data,
-                                                           @RequestParam(required = false) Integer assessmentId) {
+                                                           @RequestParam(required = false) Integer assessmentId,
+                                                           @RequestParam(required = false) String positionId) {
         return ApiResponse.<List<Map<String, Object>>>builder()
-                .result(checkCVService.uploadCV(file, data, assessmentId))
+                .result(checkCVService.uploadCV(file, data, assessmentId, positionId))
                 .build();
     }
 

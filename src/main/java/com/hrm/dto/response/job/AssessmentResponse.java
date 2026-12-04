@@ -14,4 +14,5 @@ public class AssessmentResponse {
     String title;
     int requirement;
     Integer jobId;
+    String positionId;
 }

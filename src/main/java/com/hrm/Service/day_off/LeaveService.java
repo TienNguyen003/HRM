@@ -120,10 +120,12 @@ public class LeaveService {
         DayOffCategories category = dayOffRepository.findById(request.getDayOff())
                 .orElseThrow(() -> new AppException(ErrorCode.DAYCATE_NOT_EXISTED));
 
+        String start = request.getStartTime().substring(0, 10);
+        String end = request.getEndTime().substring(0, 10);
         leave.setType(category.getNameDay());
-        leave.setStart(request.getStartTime().substring(0, 10));
-        leave.setEnd(request.getEndTime().substring(0, 10));
-        leave.setDays(Math.max(1, (parseHours(request.getTotalTime()) + 7) / 8));
+        leave.setStart(start);
+        leave.setEnd(end);
+        leave.setDays(hrmService.getChargeableLeaveDays(start, end));
         leave.setReason(request.getReason());
         leaveRequestRepository.save(leave);
         return toResponse(leave);

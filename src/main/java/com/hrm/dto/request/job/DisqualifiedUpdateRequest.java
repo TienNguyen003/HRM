@@ -13,6 +13,6 @@ import lombok.experimental.FieldDefaults;
 @FieldDefaults(level = AccessLevel.PRIVATE)
 public class DisqualifiedUpdateRequest {
     @Min(value = 0, message = "Trạng thái không hợp lệ")
-    @Max(value = 2, message = "Trạng thái không hợp lệ")
+    @Max(value = 3, message = "Trạng thái không hợp lệ")
     int status;
 }

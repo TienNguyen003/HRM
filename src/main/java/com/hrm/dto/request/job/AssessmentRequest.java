@@ -20,4 +20,7 @@ public class AssessmentRequest {
 
     /** Tin tuyển dụng áp dụng bộ tiêu chí này. */
     Integer jobId;
+
+    /** HrmPosition.id (POS-*). */
+    String positionId;
 }
