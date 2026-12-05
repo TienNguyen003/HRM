@@ -81,6 +81,14 @@ public class EmployeeService {
             return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
                     .stream().map(employeeMapper::toEmployeeRespone).toList();
         }
+        if (departmentScope.isEmployeeScoped()) {
+            Integer me = departmentScope.currentEmployeeId();
+            if (me == null || pageNumber > 1) return java.util.List.of();
+            return employeeRepository.findById(me)
+                    .map(employeeMapper::toEmployeeRespone)
+                    .map(java.util.List::of)
+                    .orElse(java.util.List.of());
+        }
         return employeeRepository.findAll(pageable)
                 .stream().map(employeeMapper::toEmployeeRespone).toList();
     }
@@ -89,13 +97,8 @@ public class EmployeeService {
     public EmployeeRespone getById(int id) {
         Employee emp = employeeRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.EMPLOYEE_NOT_EXISTED));
-        if (departmentScope.isManagerScoped()) {
-            Integer myDept = departmentScope.currentDepartmentId();
-            Integer me = departmentScope.currentEmployeeId();
-            boolean self = me != null && me == emp.getId();
-            if (!self && (myDept == null || !myDept.equals(departmentScope.departmentIdOf(emp))))
-                throw new AppException(ErrorCode.UNAUTHORIZED);
-        }
+        if (!departmentScope.canReadEmployee(emp))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         return employeeMapper.toEmployeeRespone(emp);
     }
 

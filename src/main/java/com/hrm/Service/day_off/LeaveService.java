@@ -165,7 +165,7 @@ public class LeaveService {
     private List<HrmLeaveRequest> filter(String name, Integer dayOff, Integer status, Integer employeeId) {
         DayOffCategories category = dayOff == null ? null : dayOffRepository.findById(dayOff).orElse(null);
         return leaveRequestRepository.findAll().stream()
-                .filter(l -> !departmentScope.isManagerScoped() || inMyDepartment(l))
+                .filter(l -> departmentScope.canReadEmployee(l == null ? null : l.getEmployee()))
                 .filter(l -> name == null || name.isBlank() || l.getEmployeeName().toLowerCase().contains(name.toLowerCase()))
                 .filter(l -> category == null || category.getNameDay().equals(l.getType()))
                 .filter(l -> status == null || statusInt(l.getStatus()) == status)

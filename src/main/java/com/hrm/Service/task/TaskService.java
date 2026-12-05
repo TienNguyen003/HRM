@@ -13,6 +13,7 @@ import com.hrm.enums.TaskStatus;
 import com.hrm.repository.task.TaskRepository;
 import com.hrm.repository.user.EmployeeRepository;
 import com.hrm.repository.user.UserRepository;
+import com.hrm.Service.role.DepartmentScope;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -33,6 +34,7 @@ public class TaskService {
     TaskRepository taskRepository;
     EmployeeRepository employeeRepository;
     UserRepository userRepository;
+    DepartmentScope departmentScope;
 
     // giao nhiệm vụ mới
     public TaskResponse create(TaskCreateRequest request) {
@@ -65,24 +67,48 @@ public class TaskService {
 
     // lấy theo id
     public TaskResponse getById(int id) {
-        return toResponse(getTask(id));
+        Task task = getTask(id);
+        if (!departmentScope.canReadEmployee(task.getEmployee()))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
+        return toResponse(task);
     }
 
     // tìm kiếm theo tên / trạng thái / nhân viên
     public List<TaskResponse> search(int pageNumber, int pageSize,
                                      String title, TaskStatus status, Integer employeeId) {
-        return searchPage(pageNumber, pageSize, title, status, employeeId)
+        if (departmentScope.isSuper()) {
+            return searchPage(pageNumber, pageSize, title, status, employeeId)
+                    .stream().map(this::toResponse).toList();
+        }
+        List<Task> scoped = searchPage(1, 100000, title, status, employeeId).getContent().stream()
+                .filter(t -> departmentScope.canReadEmployee(t.getEmployee())).toList();
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        if (from >= scoped.size()) return List.of();
+        return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
                 .stream().map(this::toResponse).toList();
     }
 
     // thông tin phân trang
     public PageCustom getPagination(int pageNumber, int pageSize,
                                     String title, TaskStatus status, Integer employeeId) {
-        Page<Task> page = searchPage(pageNumber, pageSize, title, status, employeeId);
+        if (departmentScope.isSuper()) {
+            Page<Task> page = searchPage(pageNumber, pageSize, title, status, employeeId);
+            return PageCustom.builder()
+                    .totalPages(String.valueOf(page.getTotalPages()))
+                    .totalItems(String.valueOf(page.getTotalElements()))
+                    .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                    .currentPage(String.valueOf(pageNumber))
+                    .build();
+        }
+        List<Task> scoped = searchPage(1, 100000, title, status, employeeId).getContent().stream()
+                .filter(t -> departmentScope.canReadEmployee(t.getEmployee())).toList();
+        int totalPages = scoped.isEmpty() ? 0 : (int) Math.ceil((double) scoped.size() / pageSize);
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        int items = from >= scoped.size() ? 0 : Math.min(pageSize, scoped.size() - from);
         return PageCustom.builder()
-                .totalPages(String.valueOf(page.getTotalPages()))
-                .totalItems(String.valueOf(page.getTotalElements()))
-                .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                .totalPages(String.valueOf(totalPages))
+                .totalItems(String.valueOf(scoped.size()))
+                .totalItemsPerPage(String.valueOf(items))
                 .currentPage(String.valueOf(pageNumber))
                 .build();
     }

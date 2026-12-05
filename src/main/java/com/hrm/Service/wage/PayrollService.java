@@ -129,13 +129,7 @@ public class PayrollService {
     }
 
     private boolean inMyDepartment(Payroll payroll) {
-        if (!departmentScope.isManagerScoped()) return true;
-        if (payroll == null) return false;
-        Integer myDept = departmentScope.currentDepartmentId();
-        if (myDept != null && payroll.getEmployee() != null
-                && myDept.equals(departmentScope.departmentIdOf(payroll.getEmployee()))) return true;
-        Integer me = departmentScope.currentEmployeeId();
-        return me != null && payroll.getEmployee() != null && me == payroll.getEmployee().getId();
+        return departmentScope.canReadEmployee(payroll == null ? null : payroll.getEmployee());
     }
 
 }

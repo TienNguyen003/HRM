@@ -7,6 +7,7 @@ import com.hrm.Entity.wage.Wage;
 import com.hrm.Exception.AppException;
 import com.hrm.Exception.ErrorCode;
 import com.hrm.Service.notification.NotificationService;
+import com.hrm.Service.role.DepartmentScope;
 import com.hrm.dto.request.extra.ExtraRequestCreate;
 import com.hrm.dto.request.extra.ExtraStatusUpdate;
 import com.hrm.repository.extra.ExtraRequestRepository;
@@ -32,6 +33,7 @@ public class ExtraRequestService {
     EmployeeRepository employeeRepository;
     WageRepository wageRepository;
     NotificationService notificationService;
+    DepartmentScope departmentScope;
 
     static final int BASIC_SALARY_CATEGORY_ID = 4;      // danh mục lương cơ bản
     static final double STANDARD_HOURS_PER_MONTH = 174; // giờ làm chuẩn/tháng (VN)
@@ -102,22 +104,45 @@ public class ExtraRequestService {
     }
 
     public ExtraRequest getById(int id) {
-        return extraRequestRepository.findById(id)
+        ExtraRequest extra = extraRequestRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.EXTRA_NOT_EXISTED));
+        if (!departmentScope.canReadEmployee(extra.getEmployee()))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
+        return extra;
     }
 
     public List<ExtraRequest> search(int pageNumber, int pageSize, String name, Integer type, Integer status, Integer employeeId) {
         Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        return extraRequestRepository.findByFilters(name, type, status, employeeId, pageable).getContent();
+        if (departmentScope.isSuper()) {
+            return extraRequestRepository.findByFilters(name, type, status, employeeId, pageable).getContent();
+        }
+        List<ExtraRequest> scoped = extraRequestRepository.findByFilters(name, type, status, employeeId, Pageable.unpaged())
+                .getContent().stream().filter(e -> departmentScope.canReadEmployee(e.getEmployee())).toList();
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        if (from >= scoped.size()) return List.of();
+        return scoped.subList(from, Math.min(from + pageSize, scoped.size()));
     }
 
     public PageCustom getPagination(int pageNumber, int pageSize, String name, Integer type, Integer status, Integer employeeId) {
-        Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        Page<ExtraRequest> page = extraRequestRepository.findByFilters(name, type, status, employeeId, pageable);
+        if (departmentScope.isSuper()) {
+            Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
+            Page<ExtraRequest> page = extraRequestRepository.findByFilters(name, type, status, employeeId, pageable);
+            return PageCustom.builder()
+                    .totalPages(String.valueOf(page.getTotalPages()))
+                    .totalItems(String.valueOf(page.getTotalElements()))
+                    .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                    .currentPage(String.valueOf(pageNumber))
+                    .build();
+        }
+        List<ExtraRequest> scoped = extraRequestRepository.findByFilters(name, type, status, employeeId, Pageable.unpaged())
+                .getContent().stream().filter(e -> departmentScope.canReadEmployee(e.getEmployee())).toList();
+        int totalPages = scoped.isEmpty() ? 0 : (int) Math.ceil((double) scoped.size() / pageSize);
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        int items = from >= scoped.size() ? 0 : Math.min(pageSize, scoped.size() - from);
         return PageCustom.builder()
-                .totalPages(String.valueOf(page.getTotalPages()))
-                .totalItems(String.valueOf(page.getTotalElements()))
-                .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                .totalPages(String.valueOf(totalPages))
+                .totalItems(String.valueOf(scoped.size()))
+                .totalItemsPerPage(String.valueOf(items))
                 .currentPage(String.valueOf(pageNumber))
                 .build();
     }

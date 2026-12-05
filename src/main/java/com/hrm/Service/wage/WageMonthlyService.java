@@ -7,6 +7,7 @@ import com.hrm.Entity.wage.WageMonthly;
 import com.hrm.Exception.AppException;
 import com.hrm.Exception.ErrorCode;
 import com.hrm.Mapper.wage.WageMonthlyMapper;
+import com.hrm.Service.role.DepartmentScope;
 import com.hrm.dto.request.wage.salaryDynamicValues.WageMonthlyRequest;
 import com.hrm.dto.request.wage.salaryDynamicValues.WageUpdateRequest;
 import com.hrm.dto.response.wage.WageMonthlyRespone;
@@ -33,6 +34,7 @@ public class WageMonthlyService {
     WageMonthlyMapper wageMonthlyMapper;
     EmployeeRepository employeeRepository;
     WageCateRepository wageCateRepository;
+    DepartmentScope departmentScope;
 
     // thêm danh sách
     public List<WageMonthlyRespone> create(List<WageMonthlyRequest> requests) {
@@ -77,6 +79,10 @@ public class WageMonthlyService {
 
     // lấy theo id
     public List<WageMonthlyRespone> getWage(int wageIdEmployee, String time) {
+        Employee target = employeeRepository.findById(wageIdEmployee)
+                .orElseThrow(() -> new AppException(ErrorCode.EMPLOYEE_NOT_EXISTED));
+        if (!departmentScope.canReadEmployee(target))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         return wageMonthlyRepository.findByEmployeeId(wageIdEmployee, time)
                 .stream().map(wageMonthlyMapper::toWageMonthlyRespone).toList();
     }
@@ -84,17 +90,38 @@ public class WageMonthlyService {
     // tìm kiếm
     public List<WageMonthlyRespone> searchAll(int pageNumber, int pageSize, String name, String time, Integer wageCategories, String type, Integer id) {
         Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        return wageMonthlyRepository.findByTimeWage(name, time, wageCategories, type, id, pageable)
+        if (departmentScope.isSuper()) {
+            return wageMonthlyRepository.findByTimeWage(name, time, wageCategories, type, id, pageable)
+                    .stream().map(wageMonthlyMapper::toWageMonthlyRespone).toList();
+        }
+        List<WageMonthly> scoped = wageMonthlyRepository.findByTimeWage(name, time, wageCategories, type, id, Pageable.unpaged())
+                .stream().filter(w -> departmentScope.canReadEmployee(w.getEmployee())).toList();
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        if (from >= scoped.size()) return List.of();
+        return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
                 .stream().map(wageMonthlyMapper::toWageMonthlyRespone).toList();
     }
 
     public PageCustom getPagination(int pageNumber, int pageSize, String name, String time, Integer wageCategories, String type, Integer id) {
-        Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        Page<WageMonthly> page = wageMonthlyRepository.findByTimeWage(name, time, wageCategories, type, id, pageable);
+        if (departmentScope.isSuper()) {
+            Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
+            Page<WageMonthly> page = wageMonthlyRepository.findByTimeWage(name, time, wageCategories, type, id, pageable);
+            return PageCustom.builder()
+                    .totalPages(String.valueOf(page.getTotalPages()))
+                    .totalItems(String.valueOf(page.getTotalElements()))
+                    .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                    .currentPage(String.valueOf(pageNumber))
+                    .build();
+        }
+        List<WageMonthly> scoped = wageMonthlyRepository.findByTimeWage(name, time, wageCategories, type, id, Pageable.unpaged())
+                .stream().filter(w -> departmentScope.canReadEmployee(w.getEmployee())).toList();
+        int totalPages = scoped.isEmpty() ? 0 : (int) Math.ceil((double) scoped.size() / pageSize);
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        int items = from >= scoped.size() ? 0 : Math.min(pageSize, scoped.size() - from);
         return PageCustom.builder()
-                .totalPages(String.valueOf(page.getTotalPages()))
-                .totalItems(String.valueOf(page.getTotalElements()))
-                .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                .totalPages(String.valueOf(totalPages))
+                .totalItems(String.valueOf(scoped.size()))
+                .totalItemsPerPage(String.valueOf(items))
                 .currentPage(String.valueOf(pageNumber))
                 .build();
     }

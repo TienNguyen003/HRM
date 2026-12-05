@@ -365,25 +365,25 @@ public class HrmController {
     }
 
     // notifications (dữ liệu đã được service lọc theo người đăng nhập)
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/notifications")
     ApiResponse<List<Map<String, Object>>> getNotifications() {
         return ApiResponse.<List<Map<String, Object>>>builder().result(hrmService.getNotifications()).build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/notifications/unread-count")
     ApiResponse<Long> getUnreadNotificationCount() {
         return ApiResponse.<Long>builder().result(hrmService.getUnreadNotificationCount()).build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/notifications/{id}/read")
     ApiResponse<Map<String, Object>> markNotificationRead(@PathVariable String id) {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.markNotificationRead(id)).build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/notifications/read-all")
     ApiResponse<List<Map<String, Object>>> markAllNotificationsRead() {
         return ApiResponse.<List<Map<String, Object>>>builder().result(hrmService.markAllNotificationsRead()).build();
@@ -459,7 +459,7 @@ public class HrmController {
     ApiResponse<Map<String, Object>> recalculatePayrollRun(@PathVariable String id) {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.recalculatePayrollRun(id)).build();
     }
-    @PreAuthorize("@requiredPermission.checkPermission('PAYROLL_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/payroll-table")
     ApiResponse<Map<String, Object>> getPayrollTable(@RequestParam(required = false) String month,
             @RequestParam(required = false) String department,
@@ -468,7 +468,7 @@ public class HrmController {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.getPayrollTable(month, department, page, pageSize)).build();
     }
     // payslips
-    @PreAuthorize("@requiredPermission.checkPermission('PAYSLIP_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/payslips")
     ApiResponse<Map<String, Object>> getPayslips(@RequestParam(required = false) String employeeId,
             @RequestParam(required = false) String month,
@@ -476,7 +476,7 @@ public class HrmController {
             @RequestParam(required = false) Integer pageSize) {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.getPayslips(employeeId, month, page, pageSize)).build();
     }
-    @PreAuthorize("@requiredPermission.checkPermission('PAYSLIP_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/payslips/{id}")
     ApiResponse<Map<String, Object>> getPayslipById(@PathVariable String id) {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.getPayslipById(id)).build();
@@ -618,7 +618,7 @@ public class HrmController {
     }
 
     // announcements / events / birthdays
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/announcements")
     ApiResponse<List<Map<String, Object>>> getAnnouncements() {
         return ApiResponse.<List<Map<String, Object>>>builder().result(hrmService.getAnnouncements()).build();
@@ -628,12 +628,12 @@ public class HrmController {
     ApiResponse<Map<String, Object>> createAnnouncement(@RequestBody Map<String, Object> payload) {
         return ApiResponse.<Map<String, Object>>builder().result(hrmService.createAnnouncement(payload)).build();
     }
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/events")
     ApiResponse<List<Map<String, Object>>> getCompanyEvents(@RequestParam(required = false) String month) {
         return ApiResponse.<List<Map<String, Object>>>builder().result(hrmService.getCompanyEvents(month)).build();
     }
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/birthdays")
     ApiResponse<List<Map<String, Object>>> getBirthdays(@RequestParam(required = false) String month) {
         return ApiResponse.<List<Map<String, Object>>>builder().result(hrmService.getBirthdays(month)).build();

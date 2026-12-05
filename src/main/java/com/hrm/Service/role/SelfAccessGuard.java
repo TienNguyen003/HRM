@@ -45,14 +45,11 @@ public class SelfAccessGuard {
         throw new AppException(ErrorCode.UNAUTHORIZED);
     }
 
-    /** Dùng trong SpEL: có quyền quản lý hoặc đang truy cập dữ liệu của chính mình. */
+    /** Dùng trong SpEL: áp dụng phạm vi 3 cấp (admin/toàn bộ, trưởng phòng/phòng, nhân viên/cá nhân). */
     public boolean canReadEmployee(int employeeId, String fullPermission) {
         if (requiredPermission.checkPermission(fullPermission)) {
-            if (departmentScope.isManagerScoped()) {
-                com.hrm.Entity.user.Employee target = employeeRepository.findById(employeeId).orElse(null);
-                return departmentScope.canReadEmployee(target);
-            }
-            return true;
+            com.hrm.Entity.user.Employee target = employeeRepository.findById(employeeId).orElse(null);
+            return departmentScope.canReadEmployee(target);
         }
         Integer mine = currentEmployeeId();
         return mine != null && mine == employeeId;

@@ -7,6 +7,7 @@ import com.hrm.Exception.AppException;
 import com.hrm.Exception.ErrorCode;
 import com.hrm.Mapper.user.UserMapper;
 import com.hrm.Service.EmailService;
+import com.hrm.Service.role.DepartmentScope;
 import com.hrm.Service.role.RoleGuard;
 import com.hrm.dto.request.user.user.UserChangePassRequest;
 import com.hrm.dto.request.user.user.UserCreationRequest;
@@ -40,6 +41,7 @@ public class UserService {
 	UserMapper userMapper;
 	PasswordEncoder passwordEncoder;
 	RoleGuard roleGuard;
+	DepartmentScope departmentScope;
 	PasswordResetService passwordResetService;
 	
 	public UserResponse createUser(UserCreationRequest request) {
@@ -65,33 +67,73 @@ public class UserService {
 	}
 
 	public List<UserResponse> getAll(){
-		return userRepository.findAll().stream().map(userMapper::toUserResponse).toList();
+		return userRepository.findAll().stream()
+				.filter(this::canReadUserRecord)
+				.map(userMapper::toUserResponse).toList();
 	}
 
 	public List<UserResponse> getUsers(String name, String username, String department, String office, String role, int pageNumber, int pageSize){
 		Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-		return userRepository.findByName(name, username, department, office, role, pageable)
+		if (departmentScope.isSuper()) {
+			return userRepository.findByName(name, username, department, office, role, pageable)
+					.stream().map(userMapper::toUserResponse).toList();
+		}
+		List<User> scoped = userRepository.findByName(name, username, department, office, role, Pageable.unpaged())
+				.stream().filter(this::canReadUserRecord).toList();
+		int from = Math.max(0, (pageNumber - 1) * pageSize);
+		if (from >= scoped.size()) return List.of();
+		return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
 				.stream().map(userMapper::toUserResponse).toList();
 	}
 
 	public PageCustom getPagination(int pageNumber, String name, String username, String department, String office, String role){
-		Pageable pageable = PageRequest.of(pageNumber - 1, 30);
-		Page<User> page = userRepository.findByName(name, username, department, office, role, pageable);
+		if (departmentScope.isSuper()) {
+			Pageable pageable = PageRequest.of(pageNumber - 1, 30);
+			Page<User> page = userRepository.findByName(name, username, department, office, role, pageable);
+			return PageCustom.builder()
+					.totalPages(String.valueOf(page.getTotalPages()))
+					.totalItems(String.valueOf(page.getTotalElements()))
+					.totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+					.currentPage(String.valueOf(pageNumber))
+					.build();
+		}
+		List<User> scoped = userRepository.findByName(name, username, department, office, role, Pageable.unpaged())
+				.stream().filter(this::canReadUserRecord).toList();
+		int pageSize = 30;
+		int totalPages = scoped.isEmpty() ? 0 : (int) Math.ceil((double) scoped.size() / pageSize);
+		int from = Math.max(0, (pageNumber - 1) * pageSize);
+		int items = from >= scoped.size() ? 0 : Math.min(pageSize, scoped.size() - from);
 		return PageCustom.builder()
-				.totalPages(String.valueOf(page.getTotalPages()))
-				.totalItems(String.valueOf(page.getTotalElements()))
-				.totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+				.totalPages(String.valueOf(totalPages))
+				.totalItems(String.valueOf(scoped.size()))
+				.totalItemsPerPage(String.valueOf(items))
 				.currentPage(String.valueOf(pageNumber))
 				.build();
 	}
 
 	public UserResponse getUser(String id) {
-		var authentication = SecurityContextHolder.getContext().getAuthentication();
-		String currentId = authentication instanceof Jwt jwt ? jwt.getClaimAsString("id") : null;
-		if ((currentId == null || !currentId.equals(id)) && !roleGuard.hasPermission("USER_VIEW"))
+		User user = userRepository.findById(id)
+				.orElseThrow(() -> new AppException(ErrorCode.USERNAME_NOT_EXISTED));
+		if (!canReadUserRecord(user))
 			throw new AppException(ErrorCode.UNAUTHORIZED);
-		return userMapper.toUserResponse(userRepository.findById(id)
-				.orElseThrow(() -> new AppException(ErrorCode.USERNAME_NOT_EXISTED)));
+		return userMapper.toUserResponse(user);
+	}
+
+	private boolean canReadUserRecord(User user) {
+		if (departmentScope.isSuper()) return true;
+		String currentId = currentUserId();
+		if (currentId != null && currentId.equals(user.getId())) return true;
+		if (departmentScope.isManagerScoped()) {
+			Integer myDept = departmentScope.currentDepartmentId();
+			Integer targetDept = user.getEmployee() != null ? departmentScope.departmentIdOf(user.getEmployee()) : null;
+			return myDept != null && myDept.equals(targetDept);
+		}
+		return false;
+	}
+
+	private String currentUserId() {
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		return authentication instanceof Jwt jwt ? jwt.getClaimAsString("id") : null;
 	}
 	
 	public UserResponse updateUser(String userId, UserUpdateRequest request) {

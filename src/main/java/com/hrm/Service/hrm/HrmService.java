@@ -217,15 +217,21 @@ public class HrmService {
     /** id nhân viên (DB) của người đang đăng nhập; admin không kiêm nhân viên thì null. */
     private Integer currentEmployeeDbId() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (!(authentication instanceof Jwt jwt)) return null;
-        Object value = jwt.getClaim("idE");
-        if (value instanceof Number n) return n.intValue();
-        if (value == null) return null;
-        try {
-            return Integer.parseInt(String.valueOf(value));
-        } catch (NumberFormatException e) {
-            return null;
+        if (authentication == null) return null;
+        if (authentication instanceof Jwt jwt) {
+            Object value = jwt.getClaim("idE");
+            if (value instanceof Number n) return n.intValue();
+            if (value != null) {
+                try { return Integer.parseInt(String.valueOf(value)); }
+                catch (NumberFormatException ignored) { /* fallback */ }
+            }
         }
+        String name = authentication.getName();
+        if (name == null || "anonymousUser".equals(name)) return null;
+        return userRepository.findByUsername(name)
+                .map(com.hrm.Entity.user.User::getEmployee)
+                .map(Employee::getId)
+                .orElse(null);
     }
 
     /** Có quyền canonical (hoặc super) hay không — dùng để tự giới hạn dữ liệu SELF_*. */
@@ -240,17 +246,25 @@ public class HrmService {
                 .anyMatch(a -> a.equals(PermissionCatalog.SUPER) || a.equals(required));
     }
 
-    /** Buộc chỉ xem dữ liệu của chính mình khi không có quyền xem toàn bộ. */
+    /** Áp dụng phạm vi 3 cấp: admin xem all, trưởng phòng xem phòng, nhân viên chỉ xem mình. */
     private String scopedEmployeeId(String requested, String fullViewPermission) {
         if (hasPermission(fullViewPermission)) {
-            // Trưởng phòng (QUẢN LÝ, không ALL): chỉ nhân viên cùng phòng / chính mình.
+            if (departmentScope.isSuper()) return requested;
             if (departmentScope.isManagerScoped()) return restrictEmployeeToMyDepartment(requested);
-            return requested;
+            // nhân viên thường có quyền nhưng vẫn chỉ xem bản thân
+            return currentSelfHrmIdOrNone(requested);
         }
+        return currentSelfHrmIdOrNone(requested);
+    }
+
+    private String currentSelfHrmIdOrNone(String requested) {
         Integer current = currentEmployeeDbId();
         if (current == null) return "__NONE__";
         Employee me = employeeRepository.findById(current).orElse(null);
-        return me == null ? "__NONE__" : me.getHrmId();
+        if (me == null || me.getHrmId() == null) return "__NONE__";
+        String mine = me.getHrmId();
+        if (requested == null || requested.isBlank()) return mine;
+        return mine.equals(requested) ? requested : "__NONE__";
     }
 
     /** Trưởng phòng chỉ truy cập nhân viên cùng phòng ban (hoặc chính mình); không phòng khác. */
@@ -276,12 +290,10 @@ public class HrmService {
         return me != null && me == e.getId();
     }
 
-    /** Trưởng phòng: chỉ cho phép truy cập nhân viên cùng phòng ban / chính mình. */
+    /** Áp dụng phạm vi 3 cấp cho truy cập nhân viên. */
     private void assertEmployeeInMyDepartment(Employee e) {
-        if (!departmentScope.isManagerScoped()) return;
-        if (e != null && isSelfEmployee(e)) return;
-        if (employeeInMyDepartment(e)) return;
-        throw new AppException(ErrorCode.UNAUTHORIZED);
+        if (!departmentScope.canReadEmployee(e))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
     }
 
     /** hrmId (EMP-xxxxx) cua nguoi dang nhap, hoac null neu admin khong kiem nhan vien. */
@@ -295,7 +307,8 @@ public class HrmService {
     /** Chan truy cap du lieu cua nhan vien khac khi khong co quyen xem toan bo. */
     private void assertOwnEmployee(String employeeId, String fullViewPermission) {
         if (hasPermission(fullViewPermission)) {
-            if (departmentScope.isManagerScoped()) assertEmployeeInMyDepartment(findEmployeeEntity(employeeId));
+            Employee target = findEmployeeEntity(employeeId);
+            if (!departmentScope.canReadEmployee(target)) throw new AppException(ErrorCode.UNAUTHORIZED);
             return;
         }
         if (employeeId == null || employeeId.isBlank()) throw new AppException(ErrorCode.UNAUTHORIZED);
@@ -307,14 +320,12 @@ public class HrmService {
 
     /** Chan truy cap ban ghi thuoc nhan vien khac (entity co getEmployeeId() dang hrmId). */
     private void assertOwnRecord(Object entity, String fullViewPermission) {
+        String owner = recordOwnerEmployeeId(entity);
+        Employee target = owner == null ? null : findEmployeeEntity(owner);
         if (hasPermission(fullViewPermission)) {
-            if (departmentScope.isManagerScoped()) {
-                String owner = recordOwnerEmployeeId(entity);
-                assertEmployeeInMyDepartment(owner == null ? null : findEmployeeEntity(owner));
-            }
+            if (!departmentScope.canReadEmployee(target)) throw new AppException(ErrorCode.UNAUTHORIZED);
             return;
         }
-        String owner = recordOwnerEmployeeId(entity);
         String mine = currentHrmId();
         if (mine != null && mine.equals(owner)) return;
         throw new AppException(ErrorCode.UNAUTHORIZED);
@@ -574,6 +585,11 @@ public class HrmService {
             spec = spec.and((root, query, cb) -> myDept == null
                     ? cb.disjunction()
                     : cb.equal(root.get("department").get("id"), myDept));
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            spec = spec.and((root, query, cb) -> meId == null
+                    ? cb.disjunction()
+                    : cb.equal(root.get("id"), meId));
         }
         var result = employeeRepository.findAll(
                 spec,
@@ -585,6 +601,9 @@ public class HrmService {
             all = all.stream()
                     .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e)))
                     .toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            all = all.stream().filter(e -> meId != null && meId == e.getId()).toList();
         }
         r.put("departments", uniqueStr(HrmJson.toMaps(all), "department"));
         r.put("positions", uniqueStr(HrmJson.toMaps(all), "position"));
@@ -601,6 +620,9 @@ public class HrmService {
             employees = employees.stream()
                     .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e)))
                     .toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            employees = employees.stream().filter(e -> meId != null && meId == e.getId()).toList();
         }
         List<Map<String, Object>> all = HrmJson.toMaps(employees);
         Map<String, Object> r = new LinkedHashMap<>();
@@ -626,13 +648,8 @@ public class HrmService {
                 throw new AppException(ErrorCode.UNAUTHORIZED);
         }
         Employee emp = requireEmployee(id);
-        if (departmentScope.isManagerScoped()) {
-            Integer myDept = departmentScope.currentDepartmentId();
-            Integer me = departmentScope.currentEmployeeId();
-            boolean self = me != null && me == emp.getId();
-            if (!self && (myDept == null || !myDept.equals(departmentScope.departmentIdOf(emp))))
-                throw new AppException(ErrorCode.UNAUTHORIZED);
-        }
+        if (!departmentScope.canReadEmployee(emp))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         Map<String, Object> r = HrmJson.toMap(emp);
         Integer empDbId = emp.getId();
         String empCode = emp.getHrmId();
@@ -1025,6 +1042,9 @@ public class HrmService {
         if (departmentScope.isManagerScoped()) {
             Integer myDept = departmentScope.currentDepartmentId();
             all = all.stream().filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e))).toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            all = all.stream().filter(e -> meId != null && meId == e.getId()).toList();
         }
         Employee rootEmp = all.stream().filter(e -> "Board of Directors".equals(e.getManager()))
                 .findFirst().orElse(all.isEmpty() ? null : all.get(0));
@@ -1077,12 +1097,17 @@ public class HrmService {
         String today = LocalDate.now().toString();
         List<com.hrm.Entity.hrm.HrmAttendance> records = attendanceRepository.findAll();
         List<Employee> employeesAll = employeeRepository.findAll();
-        Integer myDept = departmentScope.isManagerScoped() ? departmentScope.currentDepartmentId() : null;
         if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
             records = records.stream().filter(x -> myDept != null && x.getEmployee() != null
                     && myDept.equals(departmentScope.departmentIdOf(x.getEmployee()))).toList();
             employeesAll = employeesAll.stream().filter(e -> myDept != null
                     && myDept.equals(departmentScope.departmentIdOf(e))).toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            records = records.stream().filter(x -> meId != null && x.getEmployee() != null
+                    && meId == x.getEmployee().getId()).toList();
+            employeesAll = employeesAll.stream().filter(e -> meId != null && meId == e.getId()).toList();
         }
         List<Map<String, Object>> all = HrmJson.toMaps(records);
         List<Map<String, Object>> todayRecords = all.stream().filter(r -> today.equals(r.get("date"))).toList();
@@ -1122,11 +1147,15 @@ public class HrmService {
     @Transactional(readOnly = true)
     public Map<String, Object> getAttendanceCalendar(String month, String department) {
         String m = (month == null || month.isBlank()) ? "2026-09" : month;
-        Integer myDept = departmentScope.isManagerScoped() ? departmentScope.currentDepartmentId() : null;
         List<com.hrm.Entity.hrm.HrmAttendance> attendance = attendanceRepository.findAll();
         if (departmentScope.isManagerScoped()) {
+            Integer myDept = departmentScope.currentDepartmentId();
             attendance = attendance.stream().filter(x -> myDept != null && x.getEmployee() != null
                     && myDept.equals(departmentScope.departmentIdOf(x.getEmployee()))).toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            attendance = attendance.stream().filter(x -> meId != null && x.getEmployee() != null
+                    && meId == x.getEmployee().getId()).toList();
         }
         List<Map<String, Object>> rows = HrmJson.toMaps(attendance).stream()
                 .filter(r -> (department == null || department.isBlank() || department.equals(r.get("department")))
@@ -1246,6 +1275,11 @@ public class HrmService {
             reqs = reqs.stream().filter(l -> myDept != null
                     && l.getEmployee() != null
                     && myDept.equals(departmentScope.departmentIdOf(l.getEmployee()))).toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            reqs = reqs.stream().filter(l -> meId != null
+                    && l.getEmployee() != null
+                    && meId == l.getEmployee().getId()).toList();
         }
         List<Map<String, Object>> all = HrmJson.toMaps(reqs);
         Map<String, Object> r = new LinkedHashMap<>();
@@ -2085,6 +2119,10 @@ public class HrmService {
             Integer myDept = departmentScope.currentDepartmentId();
             ots = ots.stream().filter(o -> myDept != null && o.getEmployee() != null
                     && myDept.equals(departmentScope.departmentIdOf(o.getEmployee()))).toList();
+        } else if (departmentScope.isEmployeeScoped()) {
+            Integer meId = departmentScope.currentEmployeeId();
+            ots = ots.stream().filter(o -> meId != null && o.getEmployee() != null
+                    && meId == o.getEmployee().getId()).toList();
         }
         List<Map<String, Object>> all = HrmJson.toMaps(ots);
         Map<String, Object> r = new LinkedHashMap<>();
@@ -2213,7 +2251,9 @@ public class HrmService {
         String normalized = payrollCalculationService.normalizeMonth(month);
         if (normalized == null || !normalized.matches("\\d{4}-\\d{2}"))
             invalidRequest("Tháng bảng lương phải có dạng YYYY-MM.");
-        List<Employee> employees = employeeRepository.findAll();
+        List<Employee> employees = employeeRepository.findAll().stream()
+                .filter(departmentScope::canReadEmployee)
+                .toList();
         Map<Integer, Map<String, Object>> calculated = payrollCalculationService.calculateBatch(
                 employees.stream().map(Employee::getId).toList(), normalized, 0);
         Map<String, HrmPayslip> slipsByKey = payslipRepository.findByMonth(normalized).stream()

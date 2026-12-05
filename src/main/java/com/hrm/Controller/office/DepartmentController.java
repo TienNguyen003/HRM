@@ -28,7 +28,7 @@ public class DepartmentController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('COMP_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/department")
     ApiResponse<DepartmentResponse> getD(@RequestParam int departmentId){
         return ApiResponse.<DepartmentResponse>builder()
@@ -36,7 +36,7 @@ public class DepartmentController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('COMP_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     ApiResponse<List<DepartmentResponse>> search(@RequestParam("pageNumber") int pageNumber ,
                                              @RequestParam(name = "name", required = false) String name,
@@ -48,7 +48,7 @@ public class DepartmentController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('COMP_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/struc")
     ApiResponse<List<DepartmentResponse>> getAll(){
         return ApiResponse.<List<DepartmentResponse>>builder()

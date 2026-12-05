@@ -6,6 +6,7 @@ import com.hrm.Entity.user.Employee;
 import com.hrm.Exception.AppException;
 import com.hrm.Exception.ErrorCode;
 import com.hrm.Mapper.timekeeping.TimeKeepingMapper;
+import com.hrm.Service.role.DepartmentScope;
 import com.hrm.dto.request.timekeeping.TimeKeepingRequest;
 import com.hrm.dto.response.timekeeping.TimeKeepingRespone;
 import com.hrm.repository.timekeeping.TimeRepository;
@@ -31,6 +32,7 @@ public class TimeService {
 	TimeRepository timeRepository;
 	TimeKeepingMapper keepingMapper;
 	EmployeeRepository employeeRepository;
+	DepartmentScope departmentScope;
 	
 	public TimeKeepingRespone createTime(TimeKeepingRequest request) {
 		int isCheck = timeRepository.exitsByDayId(request.getEmployeeId(), request.getDate());
@@ -68,30 +70,50 @@ public class TimeService {
 	}
 
 	public List<TimeKeepingRespone> getAll(){
-		return timeRepository.findAll()
-				.stream().map(keepingMapper::toKeepingRespone).toList();
+		return timeRepository.findAll().stream()
+				.filter(t -> departmentScope.canReadEmployee(t.getEmployee()))
+				.map(keepingMapper::toKeepingRespone).toList();
 	}
 
 	public List<TimeKeepingRespone> getTimes(String name, String date, String department, String office, Integer id, int pageNumber, int pageSize){
 		Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-		return timeRepository.findByName(name, date, department, office, id, pageable)
+		if (departmentScope.isSuper()) {
+			return timeRepository.findByName(name, date, department, office, id, pageable)
+					.stream().map(keepingMapper::toKeepingRespone).toList();
+		}
+		List<TimeKeeping> scoped = timeRepository.findByName(name, date, department, office, id, Pageable.unpaged())
+				.stream().filter(t -> departmentScope.canReadEmployee(t.getEmployee())).toList();
+		int from = Math.max(0, (pageNumber - 1) * pageSize);
+		if (from >= scoped.size()) return List.of();
+		return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
 				.stream().map(keepingMapper::toKeepingRespone).toList();
 	}
 
 	public PageCustom getPagination(String name, String date, String department, String office, Integer id, int pageNumber, int pageSize){
-		Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-		Page<TimeKeeping> page = timeRepository.findByName(name, date, department, office, id, pageable);
+		if (departmentScope.isSuper()) {
+			Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
+			Page<TimeKeeping> page = timeRepository.findByName(name, date, department, office, id, pageable);
+			return PageCustom.builder()
+					.totalPages(String.valueOf(page.getTotalPages()))
+					.totalItems(String.valueOf(page.getTotalElements()))
+					.totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+					.currentPage(String.valueOf(pageNumber))
+					.build();
+		}
+		List<TimeKeeping> scoped = timeRepository.findByName(name, date, department, office, id, Pageable.unpaged())
+				.stream().filter(t -> departmentScope.canReadEmployee(t.getEmployee())).toList();
+		int totalPages = scoped.isEmpty() ? 0 : (int) Math.ceil((double) scoped.size() / pageSize);
+		int from = Math.max(0, (pageNumber - 1) * pageSize);
+		int items = from >= scoped.size() ? 0 : Math.min(pageSize, scoped.size() - from);
 		return PageCustom.builder()
-				.totalPages(String.valueOf(page.getTotalPages()))
-				.totalItems(String.valueOf(page.getTotalElements()))
-				.totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+				.totalPages(String.valueOf(totalPages))
+				.totalItems(String.valueOf(scoped.size()))
+				.totalItemsPerPage(String.valueOf(items))
 				.currentPage(String.valueOf(pageNumber))
 				.build();
 	}
 
-	@PostAuthorize("authentication.principal.getClaim('idE') != null and "
-			+ "(returnObject.employee.id == authentication.principal.getClaim('idE') "
-			+ "or @requiredPermission.checkPermission('ATTD_EDIT'))")
+	@PostAuthorize("returnObject.employee != null and @selfAccessGuard.canReadEmployee(returnObject.employee.id, 'ATTD_VIEW')")
 	public TimeKeepingRespone getTime(int id) {
 		return keepingMapper.toKeepingRespone(timeRepository.findById(id)
 				.orElseThrow(() -> new AppException(ErrorCode.TIME_NOT_EXISTED)));

@@ -29,7 +29,7 @@ public class DayOffController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('LEAV_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     ApiResponse<List<DayOffResponse>> getAll(){
         return ApiResponse.<List<DayOffResponse>>builder()
@@ -37,7 +37,7 @@ public class DayOffController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('LEAV_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/day")
     ApiResponse<DayOffResponse> getDay(@RequestParam int dayOffId){
         return ApiResponse.<DayOffResponse>builder()
@@ -45,7 +45,7 @@ public class DayOffController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('LEAV_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/search")
     ApiResponse<List<DayOffResponse>> search(@RequestParam("pageNumber") int pageNumber ,
                                              @RequestParam(name = "nameDay", required = false) String nameDay,

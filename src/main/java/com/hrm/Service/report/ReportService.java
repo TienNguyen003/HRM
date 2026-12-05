@@ -40,17 +40,12 @@ public class ReportService {
 
     // báo cáo lương: tổng lương, số nhân viên, lương trung bình
     public PayrollReport generatePayroll() {
-        List<Payroll> payrolls = payrollRepository.findAll();
-        long totalEmployees;
-        if (departmentScope.isManagerScoped()) {
-            Integer myDept = departmentScope.currentDepartmentId();
-            payrolls = payrolls.stream().filter(p -> myDept != null && p.getEmployee() != null
-                    && myDept.equals(departmentScope.departmentIdOf(p.getEmployee()))).toList();
-            totalEmployees = employeeRepository.findAll().stream()
-                    .filter(e -> myDept != null && myDept.equals(departmentScope.departmentIdOf(e))).count();
-        } else {
-            totalEmployees = employeeRepository.count();
-        }
+        List<Payroll> payrolls = payrollRepository.findAll().stream()
+                .filter(p -> departmentScope.canReadEmployee(p == null ? null : p.getEmployee()))
+                .toList();
+        long totalEmployees = departmentScope.isSuper()
+                ? employeeRepository.count()
+                : employeeRepository.findAll().stream().filter(departmentScope::canReadEmployee).count();
         double totalPayroll = payrolls.stream()
                 .mapToDouble(payroll -> parseNumber(payroll.getTotalSalary()))
                 .sum();
@@ -67,12 +62,17 @@ public class ReportService {
     // báo cáo chấm công: tổng lượt chấm công, số nhân viên có mặt hôm nay
     public AttendanceReport generateAttendance() {
         String today = LocalDate.now().toString();
-        long totalEmployees = employeeRepository.count();
-        int presentToday = timeRepository.countByDate(today);
+        long totalEmployees = departmentScope.isSuper()
+                ? employeeRepository.count()
+                : employeeRepository.findAll().stream().filter(departmentScope::canReadEmployee).count();
+        var scoped = timeRepository.findAll().stream()
+                .filter(t -> departmentScope.canReadEmployee(t.getEmployee()))
+                .toList();
+        int presentToday = (int) scoped.stream().filter(t -> today.equals(t.getDate())).count();
 
         return AttendanceReport.builder()
                 .title("Báo cáo chấm công")
-                .totalAttendanceTimes(timeRepository.count())
+                .totalAttendanceTimes(scoped.size())
                 .presentToday(presentToday)
                 .absentToday(Math.max(totalEmployees - presentToday, 0))
                 .generatedAt(now())
@@ -81,17 +81,20 @@ public class ReportService {
 
     // báo cáo nghỉ phép: tổng đơn, số đơn theo trạng thái, tổng ngày nghỉ đã duyệt
     public LeaveReport generateLeave() {
-        double totalLeaveDays = leaveRequestRepository.findAll().stream()
+        var scoped = leaveRequestRepository.findAll().stream()
+                .filter(l -> departmentScope.canReadEmployee(l.getEmployee()))
+                .toList();
+        double totalLeaveDays = scoped.stream()
                 .filter(leave -> "Approved".equals(leave.getStatus()))
                 .mapToDouble(HrmLeaveRequest::getDays)
                 .sum();
 
         return LeaveReport.builder()
                 .title("Báo cáo nghỉ phép")
-                .totalLeaves(leaveRequestRepository.count())
-                .pendingLeaves(leaveRequestRepository.countByStatus("Pending"))
-                .approvedLeaves(leaveRequestRepository.countByStatus("Approved"))
-                .rejectedLeaves(leaveRequestRepository.countByStatus("Rejected"))
+                .totalLeaves(scoped.size())
+                .pendingLeaves(scoped.stream().filter(l -> "Pending".equals(l.getStatus())).count())
+                .approvedLeaves(scoped.stream().filter(l -> "Approved".equals(l.getStatus())).count())
+                .rejectedLeaves(scoped.stream().filter(l -> "Rejected".equals(l.getStatus())).count())
                 .totalLeaveDays(totalLeaveDays)
                 .generatedAt(now())
                 .build();

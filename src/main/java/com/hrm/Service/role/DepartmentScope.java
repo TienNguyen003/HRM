@@ -14,11 +14,11 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Phân quyền xem nhân viên theo phòng ban cho trưởng phòng (role QUẢN LÝ).
+ * Phạm vi xem dữ liệu theo vai trò.
  *
- * <p>Hiện {@code EMP_VIEW}/{@code USER_VIEW} cho phép xem toàn hệ thống. Tài khoản trưởng phòng
- * (role {@code QUẢN LÝ}, không có quyền super {@code ALL}) chỉ được xem nhân viên trong phòng ban
- * của chính mình (cộng thêm chính mình). {@code ADMIN}/{@code ALL} vẫn xem toàn hệ thống.
+ * <p>Quy tắc 3 cấp: {@code ADMIN}/{@code ALL} xem toàn hệ thống; trưởng phòng
+ * ({@code ROLE_QUẢN_LÝ}, không super) xem nhân viên trong phòng ban của mình; nhân viên thường
+ * chỉ xem dữ liệu của chính mình.
  */
 @Component
 @RequiredArgsConstructor
@@ -90,15 +90,22 @@ public class DepartmentScope {
         return e == null || e.getDepartment() == null ? null : e.getDepartment().getId();
     }
 
-    /** Trưởng phòng chỉ xem nhân viên cùng phòng; luôn cho phép xem chính mình. */
+    /** Nhân viên thường (không super, không trưởng phòng) chỉ được xem chính mình. */
+    public boolean isEmployeeScoped() {
+        return !isSuper() && !isManagerScoped();
+    }
+
+    /** Áp dụng quy tắc 3 cấp cho việc đọc dữ liệu gắn với một nhân viên. */
     public boolean canReadEmployee(Employee employee) {
-        if (employee == null) return false;
         if (isSuper()) return true;
+        if (employee == null) return false;
         Integer me = currentEmployeeId();
         if (me != null && me == employee.getId()) return true;
-        if (!isManagerScoped()) return true; // không áp dụng scoping cho role khác; giữ hành vi hiện có
-        Integer myDept = currentDepartmentId();
-        return myDept != null && myDept.equals(departmentIdOf(employee));
+        if (isManagerScoped()) {
+            Integer myDept = currentDepartmentId();
+            return myDept != null && myDept.equals(departmentIdOf(employee));
+        }
+        return false; // nhân viên thường chỉ xem được chính mình
     }
 
     private Set<String> authorities() {

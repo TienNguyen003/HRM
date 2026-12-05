@@ -22,7 +22,7 @@ public class NotificationController {
     NotificationService notificationService;
 
     // mọi user đã đăng nhập đều dùng được (dữ liệu riêng của họ)
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     ApiResponse<List<Notification>> myNotifications() {
         return ApiResponse.<List<Notification>>builder()
@@ -30,7 +30,7 @@ public class NotificationController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/unread-count")
     ApiResponse<Long> unreadCount() {
         return ApiResponse.<Long>builder()
@@ -38,7 +38,7 @@ public class NotificationController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @GetMapping("/reminders")
     ApiResponse<List<Map<String, Object>>> reminders() {
         return ApiResponse.<List<Map<String, Object>>>builder()
@@ -46,14 +46,14 @@ public class NotificationController {
                 .build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/read")
     ApiResponse<String> markRead(@RequestParam int id) {
         notificationService.markRead(id);
         return ApiResponse.<String>builder().result("OK").build();
     }
 
-    @PreAuthorize("@requiredPermission.checkPermission('SELF_VIEW')")
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/read-all")
     ApiResponse<String> markAllRead() {
         notificationService.markAllRead();

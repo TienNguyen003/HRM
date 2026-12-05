@@ -14,6 +14,7 @@ import com.hrm.repository.user.EmployeeRepository;
 import com.hrm.repository.wage.AdvanceRepository;
 import com.hrm.repository.wage.WageRepository;
 import com.hrm.Service.notification.NotificationService;
+import com.hrm.Service.role.DepartmentScope;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -39,6 +40,7 @@ public class AdvanceService {
     WageRepository wageRepository;
     AdvanceMapper advanceMapper;
     NotificationService notificationService;
+    DepartmentScope departmentScope;
 
     // 1 tháng tối đa 3 lần ứng lương
     private static final int ADVANCE_MAX_PER_MONTH = 3;
@@ -109,7 +111,15 @@ public class AdvanceService {
     // lấy ra tất cả
     public List<AdvanceRespone> getAll(int pageNumber, int pageSize){
         Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        return advanceRepository.findAll(pageable)
+        if (departmentScope.isSuper()) {
+            return advanceRepository.findAll(pageable)
+                    .stream().map(advanceMapper::toAdvanceRespone).toList();
+        }
+        List<Advance> scoped = advanceRepository.findAll().stream()
+                .filter(a -> departmentScope.canReadEmployee(a.getEmployee())).toList();
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        if (from >= scoped.size()) return List.of();
+        return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
                 .stream().map(advanceMapper::toAdvanceRespone).toList();
     }
 
@@ -139,23 +149,45 @@ public class AdvanceService {
     public AdvanceRespone getAdvance(int advanceId){
         Advance advance = advanceRepository.findById(advanceId)
                 .orElseThrow(() -> new AppException(ErrorCode.ADVANCE_NOT_EXISTED));
-
+        if (!departmentScope.canReadEmployee(advance.getEmployee()))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         return advanceMapper.toAdvanceRespone(advance);
     }
 
     // tìm kiếm
     public List<AdvanceRespone> search(int pageNumber, int pageSize, String name, Integer status, Integer id){
         Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        return advanceRepository.findByNameAndStatus(name, status, id, pageable)
+        if (departmentScope.isSuper()) {
+            return advanceRepository.findByNameAndStatus(name, status, id, pageable)
+                    .stream().map(advanceMapper::toAdvanceRespone).toList();
+        }
+        List<Advance> scoped = advanceRepository.findByNameAndStatus(name, status, id, Pageable.unpaged())
+                .stream().filter(a -> departmentScope.canReadEmployee(a.getEmployee())).toList();
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        if (from >= scoped.size()) return List.of();
+        return scoped.subList(from, Math.min(from + pageSize, scoped.size()))
                 .stream().map(advanceMapper::toAdvanceRespone).toList();
     }
     public PageCustom getPagination(int pageNumber, int pageSize, String name, Integer status, Integer id){
-        Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
-        Page<Advance> page = advanceRepository.findByNameAndStatus(name, status, id, pageable);
+        if (departmentScope.isSuper()) {
+            Pageable pageable = PageRequest.of(pageNumber - 1, pageSize);
+            Page<Advance> page = advanceRepository.findByNameAndStatus(name, status, id, pageable);
+            return PageCustom.builder()
+                    .totalPages(String.valueOf(page.getTotalPages()))
+                    .totalItems(String.valueOf(page.getTotalElements()))
+                    .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                    .currentPage(String.valueOf(pageNumber))
+                    .build();
+        }
+        List<Advance> scoped = advanceRepository.findByNameAndStatus(name, status, id, Pageable.unpaged())
+                .stream().filter(a -> departmentScope.canReadEmployee(a.getEmployee())).toList();
+        int totalPages = scoped.isEmpty() ? 0 : (int) Math.ceil((double) scoped.size() / pageSize);
+        int from = Math.max(0, (pageNumber - 1) * pageSize);
+        int items = from >= scoped.size() ? 0 : Math.min(pageSize, scoped.size() - from);
         return PageCustom.builder()
-                .totalPages(String.valueOf(page.getTotalPages()))
-                .totalItems(String.valueOf(page.getTotalElements()))
-                .totalItemsPerPage(String.valueOf(page.getNumberOfElements()))
+                .totalPages(String.valueOf(totalPages))
+                .totalItems(String.valueOf(scoped.size()))
+                .totalItemsPerPage(String.valueOf(items))
                 .currentPage(String.valueOf(pageNumber))
                 .build();
     }
@@ -168,6 +200,8 @@ public class AdvanceService {
     public Map<String, Object> getQuotaInfo(int employeeId){
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new AppException(ErrorCode.EMPLOYEE_NOT_EXISTED));
+        if (!departmentScope.canReadEmployee(employee))
+            throw new AppException(ErrorCode.UNAUTHORIZED);
         Wage wage = wageRepository.existsByEmployeeCate(employeeId, BASIC_SALARY_CATEGORY_ID);
         if(wage == null) throw new AppException(ErrorCode.WAGE_NOT_EXISTED);
         long basicSalary = Long.parseLong(wage.getSalary());
