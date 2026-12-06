@@ -29,17 +29,14 @@ public class DocumentService {
 
     // đăng ký tài liệu mới
     public DocumentUploadResponse upload(DocumentUploadRequest request) {
-        Document document = Document.builder()
-                .name(request.getName())
-                .type(request.getType())
-                .filePath(request.getFilePath())
-                .size(request.getSize())
-                .description(request.getDescription())
-                .uploadedBy(request.getUploadedBy())
-                .status(DocumentStatus.UPLOADED)
-                .creationTime(String.valueOf(LocalDateTime.now()))
-                .build();
-        documentRepository.save(document);
+        Document document = saveUploadedFile(
+                request.getName(),
+                request.getType(),
+                request.getFilePath(),
+                request.getSize(),
+                request.getDescription(),
+                request.getUploadedBy()
+        );
 
         return DocumentUploadResponse.builder()
                 .id(document.getId())
@@ -47,6 +44,21 @@ public class DocumentService {
                 .status(document.getStatus().name())
                 .message("Tài liệu đã được tải lên")
                 .build();
+    }
+
+    // lưu tài liệu sau khi upload file lên cloud
+    public Document saveUploadedFile(String name, String type, String filePath, long size, String description, String uploadedBy) {
+        Document document = Document.builder()
+                .name(name)
+                .type(type)
+                .filePath(filePath)
+                .size(size)
+                .description(description)
+                .uploadedBy(uploadedBy)
+                .status(DocumentStatus.UPLOADED)
+                .creationTime(String.valueOf(LocalDateTime.now()))
+                .build();
+        return documentRepository.save(document);
     }
 
     // thông tin để tải tài liệu
